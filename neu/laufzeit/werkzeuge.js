@@ -1,0 +1,797 @@
+/* Erzeugt von werkzeug/importieren.py aus OSTA (in OFIN/BMAK/BMGT/BFIN gleich). Klausursimulator, Formelsammlung-Druck und Notfallplan, Logik 1:1. */
+window.KC_WERKZEUG_simCore=function(){
+
+(function(){
+  "use strict";
+
+  var simWrap = document.getElementById("simWrap");
+  if(!simWrap){
+    /* Ohne Markup kein Betrieb möglich, aber die API muss trotzdem existieren. */
+    window.BK_SIM_OPEN = function(){};
+    return;
+  }
+
+  /* ================= Helfer ================= */
+  function $(id){ return document.getElementById(id); }
+  function esc(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+  function fmtDe(n){ return String(n).replace(".", ","); }
+  function parseNum(raw){
+    var s = String(raw == null ? "" : raw).replace(",", ".").trim();
+    if(s === "") return NaN;
+    return parseFloat(s);
+  }
+  function fmtTime(ms){
+    if(ms < 0) ms = 0;
+    var s = Math.ceil(ms / 1000);
+    var mm = Math.floor(s / 60), ss = s % 60;
+    return (mm < 10 ? "0" : "") + mm + ":" + (ss < 10 ? "0" : "") + ss;
+  }
+  function shuffle(arr){
+    var i, j, tmp;
+    for(i = arr.length - 1; i > 0; i--){
+      j = Math.floor(Math.random() * (i + 1));
+      tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+    }
+    return arr;
+  }
+  function rangeArray(n){ var a = [], i; for(i = 0; i < n; i++) a.push(i); return a; }
+  function computeFull(){
+    return (typeof window.BK_SIM_ACCESS === "function") ? !!window.BK_SIM_ACCESS() : false;
+  }
+
+  /* ================= Modi ================= */
+  var MODES = {
+    kurz:     {key:"kurz",     label:"Kurz",     n:10, min:15},
+    klausur:  {key:"klausur",  label:"Klausur",  n:20, min:40, def:true},
+    marathon: {key:"marathon", label:"Marathon", n:30, min:60},
+    demo:     {key:"demo",     label:"Demo",     n:3,  min:0}
+  };
+
+  /* ================= Fragenbanken einlesen ================= */
+  function getBanks(){
+    var out = [];
+    var els = document.querySelectorAll('script[id^="qbank-"]');
+    Array.prototype.forEach.call(els, function(el){
+      var m = /qbank-(\d+)/.exec(el.id);
+      if(!m) return;
+      var data;
+      try { data = JSON.parse(el.textContent || ""); } catch(e){ return; }
+      if(!data || !data.questions || !data.questions.length) return;
+      out.push({n: parseInt(m[1], 10), topic: data.topic || ("Kapitel " + m[1]), questions: data.questions});
+    });
+    out.sort(function(a, b){ return a.n - b.n; });
+    return out;
+  }
+
+  /* Innerhalb eines Kapitels: Runden über die Schwierigkeiten, damit eine echte
+     Mischung entsteht, statt reinem Zufall auf eine Bank voller "mittel"-Fragen. */
+  function pickFromChapter(shuffledList, want){
+    var byDiff = {leicht: [], mittel: [], schwer: []};
+    var i;
+    for(i = 0; i < shuffledList.length; i++){
+      var d = shuffledList[i].difficulty;
+      if(!byDiff[d]) byDiff[d] = [];
+      byDiff[d].push(shuffledList[i]);
+    }
+    var order = ["mittel", "schwer", "leicht"];
+    var idxs = {leicht:0, mittel:0, schwer:0};
+    var out = [], remaining = want, progress = true;
+    while(remaining > 0 && progress){
+      progress = false;
+      for(i = 0; i < order.length && remaining > 0; i++){
+        var d = order[i];
+        if(idxs[d] < byDiff[d].length){
+          out.push(byDiff[d][idxs[d]]);
+          idxs[d]++; remaining--; progress = true;
+        }
+      }
+    }
+    return out;
+  }
+
+  function wrapQ(q, bank){
+    var item = {q: q, chapter: bank.n, topic: bank.topic, given: null, correct: null};
+    if(q.type === "single" && q.options){ item.options = shuffle(q.options.slice()); }
+    return item;
+  }
+
+  /* Gleich viele Fragen je Kapitel, Rest zufällig auf Kapitel verteilt,
+     fehlender Bestand wird aus dem Rest-Pool aller Kapitel aufgefüllt. */
+  function pickQuestions(banks, total){
+    var C = banks.length;
+    if(C === 0) return [];
+    var pools = [], i, k;
+    for(i = 0; i < C; i++){ pools.push({bank: banks[i], list: shuffle(banks[i].questions.slice())}); }
+
+    var base = Math.floor(total / C);
+    var rem = total - base * C;
+    var order = shuffle(rangeArray(C));
+    var extra = {};
+    for(i = 0; i < rem; i++){ extra[order[i]] = true; }
+
+    var picked = [], leftover = [];
+    for(i = 0; i < C; i++){
+      var want = base + (extra[i] ? 1 : 0);
+      var list = pools[i].list;
+      var chosen = pickFromChapter(list, Math.min(want, list.length));
+      var chosenIds = {};
+      for(k = 0; k < chosen.length; k++){ chosenIds[chosen[k].id] = true; picked.push(wrapQ(chosen[k], pools[i].bank)); }
+      for(k = 0; k < list.length; k++){ if(!chosenIds[list[k].id]) leftover.push(wrapQ(list[k], pools[i].bank)); }
+    }
+    leftover = shuffle(leftover);
+    var need = total - picked.length, li = 0;
+    while(need > 0 && li < leftover.length){ picked.push(leftover[li]); li++; need--; }
+
+    return shuffle(picked);
+  }
+
+  /* ================= Zustand ================= */
+  var RUN = null;
+  var LAST_MODE = "klausur";
+
+  /* ================= Intro / Modus-Auswahl ================= */
+  function modeCardHtml(mode){
+    var recBadge = mode.def ? "<span class='sim-pill-rec'>Standard</span>" : "";
+    return "<button type='button' class='sim-mode" + (mode.def ? " rec" : "") + "' data-mode='" + mode.key + "'>" +
+      "<span class='sim-mode-t'><b>" + esc(mode.label) + recBadge + "</b><small>" + mode.n + " Fragen &middot; " + mode.min + " Min</small></span>" +
+      "<svg class='i'><use href='#i-arrow'/></svg>" +
+    "</button>";
+  }
+
+  function renderIntro(){
+    stopTimer();
+    RUN = null;
+    var full = computeFull();
+    var html = "<div class='scr-h'><span class='eyebrow'>Klausursimulator</span><h1>Bereit f&uuml;r die echte Klausur?</h1>" +
+      "<p>Gemischte Fragen aus allen Kapiteln &ndash; wie in der echten Pr&uuml;fung.</p></div>";
+    if(full){
+      html += "<div class='sim-modes'>" + modeCardHtml(MODES.kurz) + modeCardHtml(MODES.klausur) + modeCardHtml(MODES.marathon) + "</div>";
+    } else {
+      html += "<div class='sim-card'><h3>Kostenlos testen</h3>" +
+        "<p>3 gemischte Fragen aus allen Kapiteln, ganz ohne Zeitdruck. Der vollst&auml;ndige Simulator mit Kurz-, Klausur- und Marathon-Modus geh&ouml;rt zum Komplettpaket.</p>" +
+        "<button type='button' class='btn btn-primary btn-block' id='simDemoStart' style='margin-top:12px'>Demo starten</button></div>";
+    }
+    simWrap.innerHTML = html;
+  }
+
+  function renderNoQuestions(){
+    simWrap.innerHTML = "<div class='sim-card' style='text-align:center'><h3>Keine Fragen gefunden</h3>" +
+      "<p>Es konnten gerade keine Fragen aus den Kapiteln geladen werden. Bitte versuch es sp&auml;ter erneut.</p></div>";
+  }
+
+  /* ================= Lauf starten ================= */
+  function startRun(modeKey){
+    stopTimer();
+    var full = computeFull();
+    var modeCfg = MODES[modeKey];
+    if(!modeCfg || (modeKey !== "demo" && !full)){ modeCfg = MODES.demo; modeKey = "demo"; }
+    LAST_MODE = modeKey;
+
+    var banks = getBanks();
+    var items = pickQuestions(banks, modeCfg.n);
+    if(!items.length){ renderNoQuestions(); return; }
+
+    RUN = {
+      modeKey: modeKey,
+      label: modeCfg.label,
+      items: items,
+      idx: 0,
+      totalMs: modeCfg.min > 0 ? modeCfg.min * 60000 : 0,
+      deadline: modeCfg.min > 0 ? (Date.now() + modeCfg.min * 60000) : 0,
+      timerId: null,
+      timedOut: false,
+      correctCount: 0, total: 0, pct: 0, subMap: {}, wrongList: []
+    };
+    renderRun();
+    if(RUN.totalMs > 0) startTimer();
+  }
+
+  /* ================= Timer ================= */
+  function stopTimer(){ if(RUN && RUN.timerId){ clearInterval(RUN.timerId); RUN.timerId = null; } }
+  function startTimer(){
+    if(!RUN) return;
+    RUN.timerId = setInterval(function(){
+      if(!RUN) return;
+      var remaining = RUN.deadline - Date.now();
+      if(remaining <= 0){
+        clearInterval(RUN.timerId); RUN.timerId = null;
+        finishRun(true);
+        return;
+      }
+      updateTimerDisplay(remaining);
+    }, 500);
+    updateTimerDisplay(RUN.deadline - Date.now());
+  }
+  function updateTimerDisplay(remainingArg){
+    if(!RUN) return;
+    var remaining = (typeof remainingArg === "number") ? remainingArg : (RUN.deadline - Date.now());
+    var val = $("simTimerVal"), box = $("simTimer");
+    if(!val || !box) return;
+    val.textContent = fmtTime(remaining);
+    var frac = RUN.totalMs > 0 ? (remaining / RUN.totalMs) : 1;
+    box.classList.toggle("sim-warn", frac < 0.20);
+  }
+
+  /* ================= Lauf rendern (eine Frage pro Screen) ================= */
+  function renderRun(){
+    if(!RUN) return;
+    var item = RUN.items[RUN.idx];
+    var n = RUN.items.length;
+    var html = "";
+
+    html += "<div class='sim-run-head'><span class='sim-progress'>Frage " + (RUN.idx + 1) + " von " + n + "</span>";
+    if(RUN.totalMs > 0){
+      html += "<span class='sim-timer' id='simTimer'><svg class='i'><use href='#i-clock'/></svg><span id='simTimerVal'>--:--</span></span>";
+    }
+    html += "</div>";
+    html += "<div class='sim-bar'><i style='width:" + Math.round((RUN.idx / n) * 100) + "%'></i></div>";
+
+    html += "<div class='sim-q'>";
+    /* Nur "Kapitel N · Unterthema" - der volle topic-String der Fragenbank
+       ("Management 1 (BMGT) · Goethe-Uni Frankfurt · Kapitel 4 - ...") sprengt
+       auf 375 px drei Zeilen und draengt die Frage aus dem Bild. */
+    html += "<span class='sim-tag'>Kapitel " + item.chapter
+          + (item.q && item.q.subtopic ? " &middot; " + esc(item.q.subtopic) : "") + "</span>";
+    html += "<div class='sim-stem'>" + item.q.stem + "</div>";
+    if(item.q.type === "single"){
+      html += "<div class='sim-opts'>";
+      for(var oi = 0; oi < item.options.length; oi++){
+        html += "<button type='button' class='sim-opt" + (item.given === oi ? " sel" : "") + "' data-oi='" + oi + "'><span>" + item.options[oi] + "</span></button>";
+      }
+      html += "</div>";
+    } else {
+      var val = (item.given != null) ? esc(item.given) : "";
+      html += "<input type='text' inputmode='decimal' class='sim-num' id='simNumInput' placeholder='Zahl eingeben, z. B. 0,29' value='" + val + "'>";
+    }
+    html += "</div>";
+
+    html += "<div class='sim-nav'>";
+    html += "<button type='button' class='btn btn-silver' id='simPrev'" + (RUN.idx === 0 ? " disabled" : "") + "><svg class='i' style='width:15px'><use href='#i-left'/></svg> Zur&uuml;ck</button>";
+    html += "<button type='button' class='btn btn-primary' id='simNext'>" + (RUN.idx === n - 1 ? "Abgeben" : "Weiter") + "</button>";
+    html += "</div>";
+    html += "<button type='button' class='btn btn-ghost btn-sm btn-block' id='simQuit' style='margin-top:10px'>Simulator verlassen</button>";
+
+    simWrap.innerHTML = html;
+    if(RUN.totalMs > 0) updateTimerDisplay();
+  }
+
+  /* ================= Auswertung ================= */
+  function weakestTopics(subMap, limit){
+    var keys = Object.keys(subMap);
+    keys.sort(function(a, b){
+      var ra = subMap[a].correct / subMap[a].total, rb = subMap[b].correct / subMap[b].total;
+      if(ra !== rb) return ra - rb;
+      return subMap[b].total - subMap[a].total;
+    });
+    return keys.slice(0, limit);
+  }
+
+  function scoreRun(run){
+    var items = run.items, i, correctCount = 0;
+    var subMap = {}, wrongList = [], wrongSeen = {};
+    for(i = 0; i < items.length; i++){
+      var it = items[i], q = it.q, ok = false;
+      if(q.type === "single"){
+        ok = (it.given != null) && (it.options[it.given] === q.answer);
+      } else {
+        var raw = it.given;
+        if(raw != null && String(raw).trim() !== ""){
+          var v = parseNum(raw);
+          var tol = (typeof q.tolerance === "number") ? q.tolerance : 0.01;
+          ok = !isNaN(v) && Math.abs(v - q.answer) <= tol;
+        }
+      }
+      it.correct = ok;
+      if(ok) correctCount++;
+      else if(!wrongSeen[q.subtopic]){ wrongSeen[q.subtopic] = true; wrongList.push(q.subtopic); }
+
+      var key = q.subtopic || "Allgemein";
+      if(!subMap[key]) subMap[key] = {correct: 0, total: 0, chapter: it.chapter};
+      subMap[key].total++;
+      if(ok) subMap[key].correct++;
+    }
+    run.correctCount = correctCount;
+    run.total = items.length;
+    run.pct = items.length ? Math.round(100 * correctCount / items.length) : 0;
+    run.subMap = subMap;
+    run.wrongList = wrongList;
+  }
+
+  function answerLine(it){
+    var q = it.q;
+    if(q.type === "single"){
+      var given = (it.given != null) ? it.options[it.given] : null;
+      if(it.correct) return "Deine Antwort: <b>" + given + "</b>";
+      return "Deine Antwort: <b>" + (given != null ? given : "keine Antwort") + "</b> &middot; Richtig w&auml;re: <b>" + q.answer + "</b>";
+    }
+    var rawShown = (it.given != null && String(it.given).trim() !== "") ? esc(String(it.given)) : "keine Antwort";
+    if(it.correct) return "Deine Antwort: <b>" + rawShown + "</b>";
+    return "Deine Antwort: <b>" + rawShown + "</b> &middot; Richtig w&auml;re: <b>" + fmtDe(q.answer) + "</b>";
+  }
+
+  function finishRun(timedOut){
+    if(!RUN) return;
+    stopTimer();
+    RUN.timedOut = !!timedOut;
+    scoreRun(RUN);
+    renderResult();
+    if(typeof window.BK_SIM_WEAK === "function"){
+      try { window.BK_SIM_WEAK(RUN.wrongList); } catch(e){}
+    }
+  }
+
+  function renderResult(){
+    if(!RUN) return;
+    var cls = RUN.pct >= 80 ? "good" : (RUN.pct >= 50 ? "mid" : "bad");
+    var label = RUN.pct >= 80 ? "Sitzt." : (RUN.pct >= 50 ? "Auf einem guten Weg." : "Da ist noch Luft nach oben.");
+    var html = "";
+
+    html += "<div class='scr-h'><span class='eyebrow'>Auswertung &middot; " + esc(RUN.label) + "</span><h1>Dein Ergebnis</h1></div>";
+    if(RUN.timedOut){
+      html += "<p style='color:var(--wrong);font-size:13.5px;margin:-8px 0 14px'>Die Zeit ist abgelaufen &ndash; hier ist deine Auswertung mit allen bisher gegebenen Antworten.</p>";
+    }
+
+    html += "<div class='sim-card sim-score-card'><div class='sim-score " + cls + "'>" +
+      "<span class='sim-score-num'>" + RUN.pct + "&nbsp;%</span>" +
+      "<span class='sim-score-lbl'>" + RUN.correctCount + " von " + RUN.total + " richtig</span></div>" +
+      "<span class='sim-ampel " + cls + "'>" + label + "</span></div>";
+
+    var weakest = weakestTopics(RUN.subMap, 3);
+    if(weakest.length){
+      html += "<div class='sim-card'><div class='sec-lbl' style='margin:0 0 4px'>Deine schw&auml;chsten Themen</div>";
+      for(var w = 0; w < weakest.length; w++){
+        var key = weakest[w], s = RUN.subMap[key];
+        html += "<div class='sim-weak-row'><span>" + esc(key) + "</span><span class='sim-weak-frac'>" + s.correct + "/" + s.total + " &rarr; Kapitel " + s.chapter + "</span></div>";
+      }
+      html += "</div>";
+    }
+
+    html += "<div class='sim-list'>";
+    for(var i = 0; i < RUN.items.length; i++){
+      var it = RUN.items[i], q = it.q;
+      html += "<details class='sim-item " + (it.correct ? "ok" : "bad") + "'>" +
+        "<summary><span class='sim-ic'><svg class='i' style='width:12px'><use href='#i-" + (it.correct ? "check" : "x") + "'/></svg></span>" +
+        "<span class='sim-item-stem'>Frage " + (i + 1) + " &middot; " + esc(q.subtopic || "") + "</span>" +
+        "<svg class='i sim-chev' style='width:15px'><use href='#i-chev'/></svg></summary>" +
+        "<div class='sim-item-body'><div class='sim-stem' style='font-size:15px;margin-bottom:10px'>" + q.stem + "</div>" +
+        "<div class='sim-item-ans'>" + answerLine(it) + "</div>" +
+        "<div>" + q.feedback + "</div></div></details>";
+    }
+    html += "</div>";
+
+    html += "<div class='sim-actions'>" +
+      "<button type='button' class='btn btn-silver btn-block' id='simShare'>Ergebnis teilen</button>" +
+      "<button type='button' class='btn btn-primary btn-block' id='simRepeat'>Nochmal &uuml;ben</button>" +
+      "<button type='button' class='btn btn-ghost btn-sm btn-block' id='simChangeMode'>Anderen Modus w&auml;hlen</button></div>";
+
+    if(!computeFull()){
+      html += "<div class='sim-card sim-buy-card' style='margin-top:14px'><h3>Der vollst&auml;ndige Simulator geh&ouml;rt zum Komplettpaket</h3>" +
+        "<p>Alle Kapitel gemischt, mit echtem Zeitdruck und Marathon-Modus &ndash; im Komplettpaket freigeschaltet.</p>";
+      if(typeof window.BK_SIM_BUY === "function"){
+        html += "<button type='button' class='btn btn-primary btn-block' id='simBuy' style='margin-top:10px'>Komplettpaket ansehen</button>";
+      }
+      html += "</div>";
+    }
+
+    simWrap.innerHTML = html;
+  }
+
+  /* ================= Ergebnis teilen ================= */
+  function doShare(){
+    if(!RUN) return;
+    var url = (typeof window.BK_SIM_SHARE_URL === "string" && window.BK_SIM_SHARE_URL) ? window.BK_SIM_SHARE_URL : (location.origin + "/");
+    var text = "Ich hab gerade " + RUN.correctCount + "/" + RUN.total + " im Klausurchecker-Simulator geschafft 💪 " + url;
+    window.open("https://wa.me/?text=" + encodeURIComponent(text));
+  }
+
+  /* ================= Events (einmalig, delegiert) ================= */
+  simWrap.addEventListener("click", function(e){
+    var el;
+    el = e.target.closest(".sim-mode"); if(el){ startRun(el.getAttribute("data-mode")); return; }
+    el = e.target.closest("#simDemoStart"); if(el){ startRun("demo"); return; }
+    el = e.target.closest(".sim-opt");
+    if(el && RUN){ RUN.items[RUN.idx].given = parseInt(el.getAttribute("data-oi"), 10); renderRun(); return; }
+    el = e.target.closest("#simNext");
+    if(el && RUN){ if(RUN.idx < RUN.items.length - 1){ RUN.idx++; renderRun(); } else { finishRun(false); } return; }
+    el = e.target.closest("#simPrev");
+    if(el && RUN){ if(RUN.idx > 0){ RUN.idx--; renderRun(); } return; }
+    el = e.target.closest("#simQuit");
+    if(el){
+      if(window.confirm("Simulator wirklich verlassen? Dein Fortschritt in diesem Lauf geht verloren.")){ stopTimer(); RUN = null; renderIntro(); }
+      return;
+    }
+    el = e.target.closest("#simRepeat"); if(el){ startRun(LAST_MODE); return; }
+    el = e.target.closest("#simChangeMode"); if(el){ stopTimer(); RUN = null; renderIntro(); return; }
+    el = e.target.closest("#simShare"); if(el){ doShare(); return; }
+    el = e.target.closest("#simBuy"); if(el){ if(typeof window.BK_SIM_BUY === "function") window.BK_SIM_BUY(); return; }
+  });
+  simWrap.addEventListener("input", function(e){
+    if(e.target && e.target.id === "simNumInput" && RUN){ RUN.items[RUN.idx].given = e.target.value; }
+  });
+  simWrap.addEventListener("keydown", function(e){
+    if(e.target && e.target.id === "simNumInput" && e.key === "Enter"){
+      e.preventDefault();
+      var nb = $("simNext"); if(nb) nb.click();
+    }
+  });
+
+  /* ================= Öffentliche Schnittstelle ================= */
+  window.BK_SIM_OPEN = function(){
+    stopTimer();
+    RUN = null;
+    renderIntro();
+  };
+})();
+
+};
+window.KC_WERKZEUG_spickCore=function(){
+
+(function(){
+  var btn = document.getElementById('spickPrintBtn');
+  if(btn){
+    btn.addEventListener('click', function(){
+      window.print();
+    });
+  }
+})();
+
+};
+window.KC_WERKZEUG_planCore=function(){
+
+(function(){
+  'use strict';
+
+  var WD = ['So','Mo','Di','Mi','Do','Fr','Sa'];
+  var WIN_START = 8, WIN_END = 22;      // Lernfenster
+  var WACH_START = 7, WACH_END = 23;    // Annahme (Doku Punkt 3): weiter als das Lernfenster
+  var MAX_BLOCK = 90, BREAK_MIN = 15, MIN_SLIVER = 10;
+  var RESERVED_MS = 2 * 60 * 60 * 1000;
+  var SIM_MIN = 45;
+
+  function pad2(n){
+    n = Math.floor(n);
+    return (n < 10 ? '0' : '') + n;
+  }
+
+  function sameDay(a, b){
+    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  }
+
+  function parseLocalDateTime(str){
+    if(!str || typeof str !== 'string'){ return null; }
+    var m = str.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+    if(!m){ return null; }
+    var d = new Date(
+      parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10),
+      parseInt(m[4], 10), parseInt(m[5], 10), 0, 0
+    );
+    if(isNaN(d.getTime())){ return null; }
+    return d;
+  }
+
+  function roundUpMinutes(d, step){
+    var ms = d.getTime();
+    var stepMs = step * 60000;
+    var rem = ms % stepMs;
+    if(rem === 0){ return new Date(ms); }
+    return new Date(ms + (stepMs - rem));
+  }
+
+  function clampWindow(d, startH, endH){
+    var t = new Date(d.getTime());
+    if(t.getHours() < startH){
+      t.setHours(startH, 0, 0, 0);
+      return t;
+    }
+    if(t.getHours() >= endH){
+      t.setDate(t.getDate() + 1);
+      t.setHours(startH, 0, 0, 0);
+      return t;
+    }
+    return t;
+  }
+
+  function fmtSlot(start, end){
+    return WD[start.getDay()] + ' ' + pad2(start.getHours()) + ':' + pad2(start.getMinutes()) +
+      '–' + pad2(end.getHours()) + ':' + pad2(end.getMinutes());
+  }
+
+  function wakingMinutesBetween(a, b, startH, endH){
+    var total = 0;
+    var day = new Date(a.getTime());
+    day.setHours(0, 0, 0, 0);
+    var guard = 0;
+    while(day.getTime() <= b.getTime() && guard < 60){
+      var winStart = new Date(day.getTime()); winStart.setHours(startH, 0, 0, 0);
+      var winEnd = new Date(day.getTime()); winEnd.setHours(endH, 0, 0, 0);
+      var lo = Math.max(winStart.getTime(), a.getTime());
+      var hi = Math.min(winEnd.getTime(), b.getTime());
+      if(hi > lo){ total += (hi - lo) / 60000; }
+      day = new Date(day.getTime() + 24 * 3600000);
+      guard++;
+    }
+    return total;
+  }
+
+  function buildPlan(kapitelRaw, now, klausurDate){
+    var deadline = new Date(klausurDate.getTime() - RESERVED_MS);
+    var kapitel = (kapitelRaw || []).slice();
+    kapitel.sort(function(a, b){ return (a.n || 0) - (b.n || 0); });
+
+    var cursor = clampWindow(roundUpMinutes(now, 5), WIN_START, WIN_END);
+    var entries = [];
+    var stopped = false;
+    var lastScheduledIndex = -1;
+    var i, kap, remaining, part, placed, dayEnd, limit, availMin, blockLen, start, end;
+
+    for(i = 0; i < kapitel.length; i++){
+      if(stopped){ break; }
+      kap = kapitel[i];
+      remaining = Math.max(0, kap.min || 0);
+      part = 0;
+      placed = false;
+
+      while(remaining > 0){
+        cursor = clampWindow(cursor, WIN_START, WIN_END);
+        if(cursor.getTime() >= deadline.getTime()){ stopped = true; break; }
+
+        dayEnd = new Date(cursor.getTime());
+        dayEnd.setHours(WIN_END, 0, 0, 0);
+        limit = Math.min(dayEnd.getTime(), deadline.getTime());
+        availMin = Math.floor((limit - cursor.getTime()) / 60000);
+
+        if(availMin < MIN_SLIVER){
+          cursor = new Date(dayEnd.getTime());
+          continue;
+        }
+
+        blockLen = Math.min(MAX_BLOCK, remaining, availMin);
+        start = new Date(cursor.getTime());
+        end = new Date(start.getTime() + blockLen * 60000);
+        part++;
+        entries.push({
+          type: 'kapitel', id: 'k' + kap.n + '-' + part, n: kap.n, titel: kap.titel,
+          start: start, end: end, min: blockLen, mehrteilig: (blockLen < kap.min) || part > 1
+        });
+        placed = true;
+        remaining -= blockLen;
+        cursor = new Date(end.getTime() + BREAK_MIN * 60000);
+      }
+
+      if(placed){ lastScheduledIndex = i; }
+      if(stopped || !placed){ stopped = true; break; }
+    }
+
+    var optional = kapitel.slice(lastScheduledIndex + 1);
+
+    if(optional.length > 0){
+      var vorabend = new Date(klausurDate.getTime());
+      vorabend.setDate(vorabend.getDate() - 1);
+      vorabend.setHours(19, 0, 0, 0);
+      var simStart = vorabend;
+      var j, e;
+      for(j = 0; j < entries.length; j++){
+        e = entries[j];
+        if(sameDay(e.start, vorabend) && e.end.getTime() > simStart.getTime()){
+          simStart = new Date(e.end.getTime() + BREAK_MIN * 60000);
+        }
+      }
+      simStart = clampWindow(simStart, WIN_START, WIN_END);
+      var simEnd = new Date(simStart.getTime() + SIM_MIN * 60000);
+      entries.push({
+        type: 'sim', id: 'sim', titel: 'Klausursimulator', start: simStart, end: simEnd, min: SIM_MIN
+      });
+    }
+
+    entries.push({
+      type: 'reserved', id: 'reserved', titel: 'Formelsammlung durchgehen + ankommen',
+      start: deadline, end: klausurDate, min: Math.round(RESERVED_MS / 60000)
+    });
+
+    entries.sort(function(a, b){ return a.start.getTime() - b.start.getTime(); });
+
+    return { entries: entries, optional: optional };
+  }
+
+  function loadState(key){
+    try{
+      var raw = window.localStorage.getItem(key);
+      if(!raw){ return {}; }
+      var parsed = JSON.parse(raw);
+      return (parsed && typeof parsed === 'object') ? parsed : {};
+    }catch(e){
+      return {};
+    }
+  }
+
+  function saveState(key, state){
+    try{
+      window.localStorage.setItem(key, JSON.stringify(state));
+    }catch(e){ /* ignore (privater Modus / voller Speicher) */ }
+  }
+
+  function renderEntry(entry, state, storageKey){
+    var item = document.createElement('div');
+    item.className = 'plan-item';
+    if(entry.type === 'reserved'){ item.className += ' is-reserved'; }
+    if(entry.type === 'sim'){ item.className += ' is-sim'; }
+    if(state[entry.id]){ item.className += ' is-done'; }
+
+    var time = document.createElement('div');
+    time.className = 'plan-time';
+    time.textContent = fmtSlot(entry.start, entry.end);
+    item.appendChild(time);
+
+    var main = document.createElement('div');
+    main.className = 'plan-main';
+    var title = document.createElement('span');
+    title.className = 'plan-title';
+    var titleText = entry.titel;
+    if(entry.type === 'kapitel' && entry.mehrteilig){ titleText += ' – Teil'; }
+    title.textContent = titleText;
+    main.appendChild(title);
+    var sub = document.createElement('span');
+    sub.className = 'plan-sub';
+    sub.textContent = entry.min + ' Min';
+    main.appendChild(sub);
+    item.appendChild(main);
+
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'plan-check';
+    if(state[entry.id]){ btn.className += ' is-checked'; }
+    btn.textContent = '✓';
+    btn.setAttribute('aria-label', 'Erledigt: ' + entry.titel);
+    btn.addEventListener('click', function(){
+      var nowChecked = !state[entry.id];
+      if(nowChecked){ state[entry.id] = true; } else { delete state[entry.id]; }
+      saveState(storageKey, state);
+      if(nowChecked){
+        item.className += ' is-done';
+        btn.className += ' is-checked';
+      }else{
+        item.className = item.className.replace(' is-done', '');
+        btn.className = btn.className.replace(' is-checked', '');
+      }
+    });
+    item.appendChild(btn);
+
+    return item;
+  }
+
+  function renderPlan(plan, klausurDate, now, storageKey){
+    var state = loadState(storageKey);
+    var timeline = document.getElementById('planTimeline');
+    var i;
+    if(timeline){
+      for(i = 0; i < plan.entries.length; i++){
+        timeline.appendChild(renderEntry(plan.entries[i], state, storageKey));
+      }
+    }
+
+    var optionalWrap = document.getElementById('planOptional');
+    var optionalList = document.getElementById('planOptList');
+    if(plan.optional.length > 0 && optionalWrap && optionalList){
+      optionalWrap.hidden = false;
+      for(i = 0; i < plan.optional.length; i++){
+        var li = document.createElement('li');
+        var span = document.createElement('span');
+        span.textContent = 'Kapitel ' + plan.optional[i].n + ' – ' + plan.optional[i].titel;
+        li.appendChild(span);
+        var pill = document.createElement('span');
+        pill.className = 'pill';
+        pill.textContent = 'optional, falls Zeit bleibt';
+        li.appendChild(pill);
+        optionalList.appendChild(li);
+      }
+    }
+
+    var honest = document.getElementById('planHonest');
+    if(honest){
+      var wachMin = wakingMinutesBetween(now, klausurDate, WACH_START, WACH_END);
+      var lernMin = 0;
+      for(i = 0; i < plan.entries.length; i++){
+        if(plan.entries[i].type === 'kapitel' || plan.entries[i].type === 'sim'){
+          lernMin += plan.entries[i].min;
+        }
+      }
+      honest.textContent = 'Ehrlich gerechnet: bis ' + WD[klausurDate.getDay()] + ' ' +
+        pad2(klausurDate.getHours()) + ':' + pad2(klausurDate.getMinutes()) + ' bleiben ' +
+        Math.round(wachMin / 60) + ' h Wachzeit, davon realistisch ' + Math.round(lernMin / 60) + ' h Lernzeit.';
+    }
+  }
+
+  function startCountdown(klausurDate){
+    var valueEl = document.getElementById('planCountdownValue');
+    if(!valueEl){ return; }
+
+    function tick(){
+      var now = new Date();
+      var diff = klausurDate.getTime() - now.getTime();
+      if(diff <= 0){
+        showDone();
+        return;
+      }
+      var hours = Math.floor(diff / 3600000);
+      var minutes = Math.floor((diff % 3600000) / 60000);
+      valueEl.textContent = 'noch ' + hours + ' h ' + minutes + ' min';
+      if(diff < 12 * 3600000){
+        valueEl.className = 'plan-cd-value is-urgent';
+      }else{
+        valueEl.className = 'plan-cd-value';
+      }
+    }
+
+    tick();
+    setInterval(tick, 60000);
+  }
+
+  function showDone(zusatz){
+    var live = document.getElementById('planLive');
+    var done = document.getElementById('planDone');
+    if(live){ live.hidden = true; }
+    if(done){
+      /* Der Done-Screen sagte bisher nur "Die Klausur ist geschrieben".
+         Fuer jemanden, der gerade fuers Nachschreiben gekauft hat, war
+         das eine Sackgasse - deshalb der Hinweis auf den naechsten
+         Anlauf, den termine.js liefert. */
+      if(zusatz && !done.querySelector('.plan-weiter')){
+        var karte = done.querySelector('.plan-donecard') || done;
+        var p = document.createElement('p');
+        p.className = 'plan-weiter';
+        p.textContent = zusatz;
+        karte.appendChild(p);
+      }
+      done.hidden = false;
+    }
+  }
+
+  function init(){
+    var dataEl = document.getElementById('planData');
+    if(!dataEl){ return; }
+    var planData;
+    try{
+      planData = JSON.parse(dataEl.textContent || dataEl.innerHTML || '{}');
+    }catch(e){
+      return;
+    }
+
+    var fach = planData.fach || '';
+    /* Termin kommt aus termine.js (Landingpage). planData.klausur bleibt
+       als Notnagel, falls die Datei mal nicht laedt. */
+    var zentral = (window.BWLK_TERMINE && window.BWLK_TERMINE.appTexte)
+                    ? window.BWLK_TERMINE.appTexte(fach.toLowerCase()) : null;
+    var klausurDate = parseLocalDateTime((zentral && zentral.klausurIso) || planData.klausur);
+    var kapitel = planData.kapitel || [];
+    var fallback = document.getElementById('planFallback');
+
+    var now = new Date();
+    if(!klausurDate || now.getTime() >= klausurDate.getTime()){
+      /* Kein kuenftiger Termin. Faecher, die nie einen hatten (OMIK),
+         duerfen hier nicht "Die Klausur ist geschrieben" zeigen. */
+      if(zentral && zentral.hatteTermin === false){
+        if(fallback){ fallback.textContent = zentral.planZusatz; fallback.hidden = false; }
+      } else {
+        showDone(zentral ? zentral.planZusatz : '');
+      }
+      return;
+    }
+
+    var storageKey = 'bk-plan-' + fach.toLowerCase();
+    var plan = buildPlan(kapitel, now, klausurDate);
+    renderPlan(plan, klausurDate, now, storageKey);
+    startCountdown(klausurDate);
+  }
+
+  if(document.readyState === 'loading'){
+    document.addEventListener('DOMContentLoaded', init);
+  }else{
+    init();
+  }
+})();
+
+};
