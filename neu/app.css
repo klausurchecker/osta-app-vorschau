@@ -403,4 +403,6 @@ body[data-sim-lauf] #wzKopf{display:none}
  #s-wdh .p-bg.a,#s-werkzeug .p-bg.a,#s-profil .p-bg.a,#s-start .p-bg.a,#s-klausur .p-bg.a{right:-120px;left:auto;top:-70px;width:470px;height:470px}
  #s-wdh .p-bg.b,#s-werkzeug .p-bg.b,#s-profil .p-bg.b,#s-start .p-bg.b,#s-klausur .p-bg.b{left:150px;top:auto;bottom:-150px;width:380px;height:380px}
 }
+/* Kugel-Seiten mindestens so hoch wie der Bildschirm: sonst schneidet overflow:hidden die untere Kugel an der Inhaltskante ab (iPhone, Klausur-Übersicht 19.12.) */
+#s-wdh,#s-werkzeug,#s-profil,#s-start,#s-klausur{min-height:100vh;min-height:100dvh}
 @media print{.p-bg{display:none!important}}
