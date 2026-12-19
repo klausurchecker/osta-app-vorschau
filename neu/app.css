@@ -59,10 +59,23 @@ h1,h2,h3,.h{font-family:var(--kopf);font-feature-settings:'tnum' 1;letter-spacin
 .kugel.blass .k{background:none;box-shadow:none;border:1.5px dashed var(--spur);font-style:normal;color:var(--leise)}
 
 /* ---------- Glasleiste ---------- */
-.glasleiste{position:fixed;left:50%;translate:-50% 0;bottom:calc(env(safe-area-inset-bottom) + 14px);width:min(448px,calc(100% - 32px));height:66px;border-radius:33px;display:flex;justify-content:space-around;align-items:center;padding:0 6px;z-index:40;
-  background:var(--glas);backdrop-filter:blur(24px) saturate(1.8);-webkit-backdrop-filter:blur(24px) saturate(1.8);border:1px solid var(--glasR);box-shadow:0 10px 30px rgba(0,0,0,.14)}
-.tab{display:flex;flex-direction:column;align-items:center;gap:3px;font:600 10.5px/1 var(--text);color:var(--leise);padding:7px 8px;border-radius:24px;min-width:62px;min-height:52px;justify-content:center}
-.tab.an{color:var(--akzT);background:var(--akz)}
+/* 19.12.2026 Simon: Leiste wie Firestarter (dort Stand 24t „Glas klarer wie WhatsApp“), kein grüner Kreis; aktiv = heller Glasfleck, Schrift und Symbol grün */
+.glasleiste{position:fixed;left:50%;translate:-50% 0;bottom:calc(env(safe-area-inset-bottom) + 6px);width:min(448px,calc(100% - 16px));display:flex;justify-content:space-between;align-items:center;gap:2px;padding:8px 6px;border-radius:999px;z-index:40;
+  background:rgba(255,255,255,.07);backdrop-filter:blur(9px) saturate(1.9) brightness(1.04);-webkit-backdrop-filter:blur(9px) saturate(1.9) brightness(1.04);
+  box-shadow:0 10px 28px rgba(16,36,68,.12),inset 0 0 0 1px rgba(255,255,255,.7),inset 0 1px 0 rgba(255,255,255,.9)}
+.tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font:600 10.5px/1 var(--text);color:#2B332E;padding:7px 4px;border-radius:999px;min-height:56px;
+  text-shadow:0 0 6px rgba(255,255,255,.95),0 0 2px rgba(255,255,255,.9)}
+.tab .ic{filter:drop-shadow(0 0 3px rgba(255,255,255,.9))}
+.tab.an{color:var(--akz);background:rgba(255,255,255,.42)}
+body::after{content:"";position:fixed;left:0;right:0;bottom:0;height:calc(90px + env(safe-area-inset-bottom));z-index:39;pointer-events:none;
+  backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);-webkit-mask-image:linear-gradient(to top,#000 35%,transparent);mask-image:linear-gradient(to top,#000 35%,transparent);
+  background:linear-gradient(to top,rgba(244,246,243,.28),rgba(244,246,243,0))}
+body[data-ohne-leiste]::after{display:none}
+:root[data-theme="dark"] .glasleiste{background:rgba(20,27,23,.30);box-shadow:0 10px 28px rgba(0,0,0,.45),inset 0 0 0 1px rgba(255,255,255,.16),inset 0 1px 0 rgba(255,255,255,.22)}
+:root[data-theme="dark"] .tab{color:#D5DDD7;text-shadow:0 0 6px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.8)}
+:root[data-theme="dark"] .tab .ic{filter:drop-shadow(0 0 3px rgba(0,0,0,.8))}
+:root[data-theme="dark"] .tab.an{color:var(--akz);background:rgba(255,255,255,.12)}
+:root[data-theme="dark"] body::after{background:linear-gradient(to top,rgba(11,16,13,.32),rgba(11,16,13,0))}
 body[data-ohne-leiste] .glasleiste{display:none}
 
 /* ---------- Einstieg (E3 A) ---------- */
@@ -252,7 +265,9 @@ body[data-ohne-leiste] .glasleiste{display:none}
   .app{max-width:none;margin:0;padding-left:290px}
   .screen{max-width:860px;padding:44px 40px 60px}
   .glasleiste{left:12px;top:12px;bottom:12px;translate:none;width:250px;height:auto;border-radius:24px;flex-direction:column;justify-content:flex-start;align-items:stretch;gap:4px;padding:84px 14px 18px}
-  .tab{flex-direction:row;gap:12px;font-size:15px;padding:11px 14px;border-radius:14px;min-height:0;justify-content:flex-start}
+  .tab{flex:none;flex-direction:row;gap:12px;font-size:15px;padding:11px 14px;border-radius:14px;min-height:0;justify-content:flex-start}
+  .glasleiste{background:var(--glas);backdrop-filter:blur(24px) saturate(1.8);-webkit-backdrop-filter:blur(24px) saturate(1.8)}
+  body::after{display:none}
   .tab .ic{width:20px!important;height:20px!important}
   .glasleiste .seiten-marke{position:absolute;top:28px;left:22px;display:block}
   .lfuss,.eingabe,.eb-fuss{left:calc(290px + 430px);width:min(780px,calc(100% - 330px))}
@@ -284,3 +299,94 @@ body[data-ohne-leiste] .glasleiste{display:none}
 .blatt-links button,.textknopf{font:600 14.5px/1.3 var(--text);color:var(--akz);padding:10px 8px;min-height:44px;text-decoration:underline;text-underline-offset:3px}
 .textknopf{display:inline;padding:0;min-height:0}
 a.kauf-knopf{box-sizing:border-box}
+
+/* ---------- Profil PD: Glaskugeln im Hintergrund, Karten aus Glas (Mockup r10_R10_PD, Simon 19.12.2026) ---------- */
+#s-profil{position:relative;overflow:hidden;min-height:100vh;min-height:100dvh}
+#s-profil .p-bg{position:absolute;z-index:0;pointer-events:none;background:url(bilder/kugel_hell.webp) center/contain no-repeat}
+#s-profil .p-bg.a{right:-90px;top:-30px;width:380px;height:380px;filter:blur(1px) saturate(1.3)}
+#s-profil .p-bg.b{left:-120px;top:430px;width:300px;height:300px;filter:blur(2px);opacity:.9;transform:rotate(140deg)}
+:root[data-theme="dark"] #s-profil .p-bg{background-image:url(bilder/kugel_dunkel.webp);opacity:.55}
+#s-profil>*:not(.p-bg){position:relative;z-index:1}
+#s-profil .k3{background:rgba(255,255,255,.58);backdrop-filter:blur(30px) saturate(1.8);-webkit-backdrop-filter:blur(30px) saturate(1.8);border:1px solid rgba(255,255,255,.7);box-shadow:0 1px 2px rgba(16,21,18,.05)}
+:root[data-theme="dark"] #s-profil .k3{background:rgba(20,27,23,.62);border-color:rgba(255,255,255,.10)}
+.ava.init{font:700 17px/1 var(--kopf);letter-spacing:.02em}
+
+/* ---------- Runde 3 (Simon 19.12.2026, Mockup ansichten/2026-12-19_runde3, gesetzt 17:16) ---------- */
+/* Kugeln und Glas auch in Wiederholen und den Klausur-Werkzeugen (wie Profil) */
+#s-wdh,#s-werkzeug{position:relative;overflow:hidden;min-height:100vh;min-height:100dvh}
+#s-wdh .p-bg,#s-werkzeug .p-bg{position:absolute;z-index:0;pointer-events:none;background:url(bilder/kugel_hell.webp) center/contain no-repeat}
+#s-wdh .p-bg.a,#s-werkzeug .p-bg.a{right:-90px;top:-30px;width:380px;height:380px;filter:blur(1px) saturate(1.3)}
+#s-wdh .p-bg.b,#s-werkzeug .p-bg.b{left:-120px;top:430px;width:300px;height:300px;filter:blur(2px);opacity:.9;transform:rotate(140deg)}
+:root[data-theme="dark"] #s-wdh .p-bg,:root[data-theme="dark"] #s-werkzeug .p-bg{background-image:url(bilder/kugel_dunkel.webp);opacity:.55}
+#s-wdh>*:not(.p-bg),#s-werkzeug>*:not(.p-bg){position:relative;z-index:1}
+.glas{background:rgba(255,255,255,.58);backdrop-filter:blur(30px) saturate(1.8);-webkit-backdrop-filter:blur(30px) saturate(1.8);border:1px solid rgba(255,255,255,.7);box-shadow:0 1px 2px rgba(16,21,18,.05);border-radius:28px}
+:root[data-theme="dark"] .glas{background:rgba(20,27,23,.62);border-color:rgba(255,255,255,.10)}
+.kopf2{font:600 26px/1.12 var(--kopf);letter-spacing:-.03em;margin:4px 0 6px}
+.unter{font-size:14.5px;line-height:1.45;color:var(--leise);margin:0 0 16px}
+.trenn>*+*{border-top:1px solid var(--linie)}
+.mitte{text-align:center}
+.hd-symb{width:28px;height:40px;display:flex;align-items:center;justify-content:center;flex:none;color:var(--akz)}
+/* Wiederholen: Kartenstapel */
+.wkopf{display:flex;align-items:center;gap:12px;margin-bottom:6px}.wkopf .seg{flex:1}.wkopf span{font:600 13px/1 var(--text);color:var(--leise)}
+.stapel{position:relative;margin-top:30px}
+.stapel .hinten{position:absolute;left:0;right:0;top:0;height:120px;border-radius:28px}
+.stapel .h1{transform:translateY(-14px) scale(.93);opacity:.75}
+.stapel .h2{transform:translateY(-26px) scale(.86);opacity:.5}
+.stapel .karte{position:relative;padding:20px 18px 14px;transition:transform .45s cubic-bezier(.4,0,.2,1),opacity .45s ease,border-color .2s}
+.stapel .karte .cap{color:var(--akz)}
+.stamm{font:600 18px/1.32 var(--kopf);letter-spacing:-.015em;margin:10px 0 16px}
+.stapel .sa-opt{background:rgba(255,255,255,.72)}
+:root[data-theme="dark"] .stapel .sa-opt{background:var(--fl)}
+.sa-opt .tx2{flex:1;min-width:0}
+.hinweis{display:flex;justify-content:space-between;font:600 12.5px/1 var(--text);color:var(--leise);margin:14px 6px 0}
+.karte.ok{border:2px solid var(--richtig)!important;box-shadow:0 18px 40px rgba(6,106,74,.25)}
+.karte.raus-links{transform:translateX(-120%) rotate(-12deg);opacity:0}
+.karte.raus-rechts{transform:translateX(120%) rotate(12deg);opacity:0}
+.karte.wackeln{animation:wackeln .42s ease}
+@keyframes wackeln{0%,100%{translate:0}20%{translate:-9px}40%{translate:8px}60%{translate:-6px}80%{translate:4px}}
+.stempel{position:absolute;right:16px;top:-17px;z-index:2;border:2.5px solid var(--richtig);color:var(--richtig);font:800 15px/1 var(--text);letter-spacing:.08em;padding:7px 10px;border-radius:10px;rotate:8deg;background:rgba(255,255,255,.85)}
+:root[data-theme="dark"] .stempel{background:var(--fl)}
+.karte .erkl{margin-top:4px}
+/* Klausursimulator C: zentriert */
+.grosssymb{width:88px;height:88px;border-radius:44px;margin:14px auto 18px;display:flex;align-items:center;justify-content:center;background:var(--akz);color:var(--akzT);box-shadow:0 12px 30px rgba(6,106,74,.28)}
+.drei{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:18px 0}
+.drei div{padding:14px 6px;text-align:center}.drei b{display:block;font:600 22px/1 var(--kopf)}.drei small{display:block;font:500 12px/1.3 var(--text);color:var(--leise);margin-top:6px}
+.sim-modi{display:flex;flex-direction:column;gap:10px;margin:18px 0 4px;text-align:left}
+.sim-modi .zeile{display:flex;align-items:center;gap:12px;padding:16px 18px;width:100%}
+.sim-modi .zeile b{display:block;font:600 16px/1.2 var(--text)}.sim-modi .zeile small{display:block;font:500 13px/1.3 var(--text);color:var(--leise);margin-top:3px}
+.sim-modi .std{font:600 11px/1 var(--text);background:var(--chip);color:var(--chipT);border-radius:9px;padding:4px 8px;margin-left:6px;vertical-align:2px}
+.simkopf{display:flex;align-items:center;gap:12px;margin-bottom:6px}.simkopf .seg{flex:1}.simkopf .zahl{font:600 13px/1 var(--text);color:var(--leise)}
+.simuhr{display:flex;align-items:center;gap:5px;font:600 13px/1 var(--text);color:var(--leise)}.simuhr.sim-warn{color:var(--falsch)}
+.sim-frage .sa-opt.sel{border-color:var(--akz);background:var(--richtigBg)}.sim-frage .sa-opt.sel .bu{background:var(--akz);border:0;color:var(--akzT)}
+.sim-frage .sim-num{width:100%;height:54px;border-radius:18px;border:1.5px solid var(--linie);background:var(--fl);padding:0 16px;font:500 16px/1 var(--text);color:var(--ink)}
+.simbar{position:fixed;left:50%;translate:-50% 0;bottom:calc(env(safe-area-inset-bottom) + 14px);width:min(448px,calc(100% - 32px));display:flex;gap:10px;align-items:center;z-index:40;padding:8px;border-radius:36px;background:var(--glas);backdrop-filter:blur(24px) saturate(1.8);-webkit-backdrop-filter:blur(24px) saturate(1.8);border:1px solid var(--glasR);box-shadow:0 10px 28px rgba(16,36,68,.12)}
+.simbar .pill{flex:1}
+body[data-sim-lauf] #wzKopf{display:none}
+/* Formelsammlung: Verzeichnis, dann Kapitel mit Sprungleiste */
+.fs-zeile{display:flex;align-items:center;gap:12px;padding:14px 16px;width:100%;text-align:left}
+.fs-zeile .nr{width:32px;height:32px;border-radius:16px;background:var(--fl2);font:700 14px/32px var(--text);text-align:center;flex:none}
+.fs-zeile .tx{flex:1;min-width:0}.fs-zeile .tx b{display:block;font:600 15.5px/1.3 var(--text)}.fs-zeile .tx small{display:block;font:500 13px/1.3 var(--text);color:var(--leise);margin-top:2px}
+.fs-chips{display:flex;gap:8px;overflow-x:auto;margin:2px -22px 16px;padding:0 22px 2px;scrollbar-width:none;-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity}
+.fs-chips::-webkit-scrollbar{display:none}
+.fs-chips button{flex:none;height:38px;border-radius:19px;padding:0 14px;display:inline-flex;align-items:center;gap:6px;font:600 14px/1 var(--text);background:var(--fl);border:1px solid var(--linie);color:var(--ink);scroll-snap-align:start}
+.fs-chips button.an{background:var(--akz);color:var(--akzT);border-color:var(--akz)}
+.fs-chips button i{font-style:normal;opacity:.7}
+.formel{padding:16px 18px;margin-bottom:10px}
+.formel b{display:block;font:600 15.5px/1.3 var(--text);margin-bottom:8px}
+.formel .f{background:var(--fl2);border-radius:14px;padding:11px 13px;font:500 15px/1.45 var(--text);overflow-wrap:anywhere}
+.formel p{font-size:13.5px;line-height:1.45;color:var(--leise);margin:8px 0 0}
+.merke{border-radius:22px;padding:14px 16px;background:var(--richtigBg);color:var(--ink);font-size:14px;line-height:1.5;margin:6px 0 14px}
+/* Notfallplan C: Klausur geschafft */
+.nf-symb{width:48px;height:48px;border-radius:24px;margin-bottom:12px;display:flex;align-items:center;justify-content:center;background:var(--akz);color:var(--akzT)}
+.nf-fach{display:flex;align-items:center;gap:12px;padding:14px 16px;width:100%;text-align:left}
+.nf-fach .tx{flex:1;min-width:0}.nf-fach .tx b{display:block;font:600 15.5px/1.3 var(--text)}.nf-fach .tx small{display:block;font:500 13px/1.3 var(--text);color:var(--leise);margin-top:2px}
+/* Neue Bauteile in den Werkzeugen gegen die alte, auf .kc-inhalt begrenzte CSS absichern */
+#s-werkzeug .pill{display:flex;align-items:center;justify-content:center;gap:8px;height:54px;border-radius:27px;font:600 16px/1 var(--text);padding:0 22px;width:100%}
+#s-werkzeug .pill.haupt{background:var(--akz);color:var(--akzT);border:0}
+#s-werkzeug .pill.neben{background:var(--fl);color:var(--ink);border:1px solid var(--linie)}
+#s-werkzeug .kopf2{font:600 26px/1.12 var(--kopf);letter-spacing:-.03em;color:var(--ink)}
+@media print{body[data-screen="werkzeug"] #wzKopf,body[data-screen="werkzeug"] .fs-neu,body[data-screen="werkzeug"] .p-bg{display:none!important}}
+#s-werkzeug .nf-fach .tx b,#s-werkzeug .fs-zeile .tx b,#s-werkzeug .formel b{font-weight:600}
+.fs-chips{scroll-padding-left:22px}
+#s-werkzeug .kc-inhalt .btn-primary,#s-werkzeug .btn-primary{color:var(--akzT)}   /* Dunkel: weiß auf Mint war 1,6:1 (Kontrastprüfer 19.12.) */
+.fs-chips button.an i{opacity:.85}   /* hell: 4,1:1 bei .7 (Kontrastprüfer 19.12.) */

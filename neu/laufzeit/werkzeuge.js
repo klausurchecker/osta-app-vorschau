@@ -142,20 +142,26 @@ window.KC_WERKZEUG_simCore=function(){
     "</button>";
   }
 
-  function renderIntro(){
+  function renderIntro(){ /* HUELLE Runde 3 */
     stopTimer();
     RUN = null;
-    var full = computeFull();
-    var html = "<div class='scr-h'><span class='eyebrow'>Klausursimulator</span><h1>Bereit f&uuml;r die echte Klausur?</h1>" +
-      "<p>Gemischte Fragen aus allen Kapiteln &ndash; wie in der echten Pr&uuml;fung.</p></div>";
+    document.body.removeAttribute("data-sim-lauf");
+    var full = computeFull(), kap = getBanks().length, ic = window.KC_IC;
+    var html = "<div class='mitte'><div class='grosssymb'>" + ic("klausur", 40, 1.9) + "</div>" +
+      "<h2 class='kopf2'>Bereit f&uuml;r die echte Klausur?</h2><p class='unter'>Gemischte Fragen aus allen Kapiteln.</p>";
     if(full){
-      html += "<div class='sim-modes'>" + modeCardHtml(MODES.kurz) + modeCardHtml(MODES.klausur) + modeCardHtml(MODES.marathon) + "</div>";
+      html += "<div class='sim-modi'>" + [MODES.kurz, MODES.klausur, MODES.marathon].map(function(m){
+        return "<button type='button' class='glas zeile' data-mode='" + m.key + "'><span style='flex:1'><b>" + esc(m.label) +
+          (m.def ? "<span class='std'>Standard</span>" : "") + "</b><small>" + m.n + " Fragen &middot; " + m.min + " Min.</small></span>" +
+          "<span style='color:var(--akz)'>" + ic("pfeil", 20) + "</span></button>";
+      }).join("") + "</div>";
     } else {
-      html += "<div class='sim-card'><h3>Kostenlos testen</h3>" +
-        "<p>3 gemischte Fragen aus allen Kapiteln, ganz ohne Zeitdruck. Der vollst&auml;ndige Simulator mit Kurz-, Klausur- und Marathon-Modus geh&ouml;rt zum Komplettpaket.</p>" +
-        "<button type='button' class='btn btn-primary btn-block' id='simDemoStart' style='margin-top:12px'>Demo starten</button></div>";
+      html += "<div class='drei'><div class='glas'><b>" + MODES.demo.n + "</b><small>Fragen</small></div><div class='glas'><b>" + kap + "</b><small>Kapitel</small></div>" +
+        "<div class='glas'><b>ohne</b><small>Zeitdruck</small></div></div>" +
+        "<button type='button' class='pill haupt' id='simDemoStart'>Demo starten " + ic("pfeil", 20, 2.2) + "</button>" +
+        "<p class='leise' style='font-size:13.5px;margin-top:14px'>Kurz-, Klausur- und Marathon-Modus gibt es im Komplettpaket.</p>";
     }
-    simWrap.innerHTML = html;
+    simWrap.innerHTML = html + "</div>";
   }
 
   function renderNoQuestions(){
@@ -217,44 +223,28 @@ window.KC_WERKZEUG_simCore=function(){
   }
 
   /* ================= Lauf rendern (eine Frage pro Screen) ================= */
-  function renderRun(){
+  function renderRun(){ /* HUELLE Runde 3 */
     if(!RUN) return;
-    var item = RUN.items[RUN.idx];
-    var n = RUN.items.length;
-    var html = "";
-
-    html += "<div class='sim-run-head'><span class='sim-progress'>Frage " + (RUN.idx + 1) + " von " + n + "</span>";
-    if(RUN.totalMs > 0){
-      html += "<span class='sim-timer' id='simTimer'><svg class='i'><use href='#i-clock'/></svg><span id='simTimerVal'>--:--</span></span>";
-    }
-    html += "</div>";
-    html += "<div class='sim-bar'><i style='width:" + Math.round((RUN.idx / n) * 100) + "%'></i></div>";
-
-    html += "<div class='sim-q'>";
-    /* Nur "Kapitel N · Unterthema" - der volle topic-String der Fragenbank
-       ("Management 1 (BMGT) · Goethe-Uni Frankfurt · Kapitel 4 - ...") sprengt
-       auf 375 px drei Zeilen und draengt die Frage aus dem Bild. */
-    html += "<span class='sim-tag'>Kapitel " + item.chapter
-          + (item.q && item.q.subtopic ? " &middot; " + esc(item.q.subtopic) : "") + "</span>";
-    html += "<div class='sim-stem'>" + item.q.stem + "</div>";
+    var item = RUN.items[RUN.idx], n = RUN.items.length, ic = window.KC_IC, segs = "", oi;
+    for(oi = 0; oi < n; oi++) segs += "<i class='" + (oi <= RUN.idx ? "an" : "") + "'></i>";
+    document.body.setAttribute("data-sim-lauf", "");
+    var html = "<div class='sim-frage'><div class='simkopf'><button type='button' class='rund' id='simQuit' aria-label='Simulator verlassen'>" + ic("x", 20, 2.2) + "</button>" +
+      "<div class='seg s6'>" + segs + "</div><span class='zahl'>" + (RUN.idx + 1) + " / " + n + "</span></div>";
+    if(RUN.totalMs > 0) html += "<div class='simuhr' id='simTimer' style='justify-content:center;margin-top:10px'>" + ic("uhr", 16) + "<span id='simTimerVal'>--:--</span></div>";
+    html += "<div class='mitte' style='margin:18px 0 6px'><span class='cap' style='color:var(--akz)'>Kapitel " + item.chapter +
+      (item.q && item.q.subtopic ? " &middot; " + esc(item.q.subtopic) : "") + "</span></div>";
+    html += "<p class='stamm mitte' style='font-size:21px;margin:8px 4px 22px'>" + item.q.stem + "</p>";
     if(item.q.type === "single"){
-      html += "<div class='sim-opts'>";
-      for(var oi = 0; oi < item.options.length; oi++){
-        html += "<button type='button' class='sim-opt" + (item.given === oi ? " sel" : "") + "' data-oi='" + oi + "'><span>" + item.options[oi] + "</span></button>";
+      for(oi = 0; oi < item.options.length; oi++){
+        html += "<button type='button' class='sa-opt" + (item.given === oi ? " sel" : "") + "' data-oi='" + oi + "'><span class='bu'>" + String.fromCharCode(65 + oi) +
+          "</span><span class='tx2'>" + item.options[oi] + "</span></button>";
       }
-      html += "</div>";
     } else {
       var val = (item.given != null) ? esc(item.given) : "";
       html += "<input type='text' inputmode='decimal' class='sim-num' id='simNumInput' placeholder='Zahl eingeben, z. B. 0,29' value='" + val + "'>";
     }
-    html += "</div>";
-
-    html += "<div class='sim-nav'>";
-    html += "<button type='button' class='btn btn-silver' id='simPrev'" + (RUN.idx === 0 ? " disabled" : "") + "><svg class='i' style='width:15px'><use href='#i-left'/></svg> Zur&uuml;ck</button>";
-    html += "<button type='button' class='btn btn-primary' id='simNext'>" + (RUN.idx === n - 1 ? "Abgeben" : "Weiter") + "</button>";
-    html += "</div>";
-    html += "<button type='button' class='btn btn-ghost btn-sm btn-block' id='simQuit' style='margin-top:10px'>Simulator verlassen</button>";
-
+    html += "</div><div class='simbar'><button type='button' class='rund' id='simPrev' aria-label='Zur&uuml;ck'" + (RUN.idx === 0 ? " disabled" : "") + ">" + ic("zurueck", 22, 2.2) + "</button>" +
+      "<button type='button' class='pill haupt' id='simNext'>" + (RUN.idx === n - 1 ? "Abgeben" : "Weiter " + ic("pfeil", 20, 2.2)) + "</button></div>";
     simWrap.innerHTML = html;
     if(RUN.totalMs > 0) updateTimerDisplay();
   }
@@ -318,6 +308,7 @@ window.KC_WERKZEUG_simCore=function(){
     stopTimer();
     RUN.timedOut = !!timedOut;
     scoreRun(RUN);
+    document.body.removeAttribute("data-sim-lauf");
     renderResult();
     if(typeof window.BK_SIM_WEAK === "function"){
       try { window.BK_SIM_WEAK(RUN.wrongList); } catch(e){}
@@ -391,9 +382,9 @@ window.KC_WERKZEUG_simCore=function(){
   /* ================= Events (einmalig, delegiert) ================= */
   simWrap.addEventListener("click", function(e){
     var el;
-    el = e.target.closest(".sim-mode"); if(el){ startRun(el.getAttribute("data-mode")); return; }
+    el = e.target.closest("[data-mode]"); if(el){ startRun(el.getAttribute("data-mode")); return; }
     el = e.target.closest("#simDemoStart"); if(el){ startRun("demo"); return; }
-    el = e.target.closest(".sim-opt");
+    el = e.target.closest("[data-oi]");
     if(el && RUN){ RUN.items[RUN.idx].given = parseInt(el.getAttribute("data-oi"), 10); renderRun(); return; }
     el = e.target.closest("#simNext");
     if(el && RUN){ if(RUN.idx < RUN.items.length - 1){ RUN.idx++; renderRun(); } else { finishRun(false); } return; }

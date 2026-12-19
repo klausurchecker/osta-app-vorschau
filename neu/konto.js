@@ -119,6 +119,7 @@ var KONTO = {
   magic: MAGIC,
   angemeldet: function(){ return !!uid(); },
   email: function(){ return SITZUNG && SITZUNG.user ? SITZUNG.user.email || "" : ""; },
+  name: function(){ var m = SITZUNG && SITZUNG.user && SITZUNG.user.user_metadata || {}; return String(m.full_name || m.name || ((m.vorname||"")+" "+(m.nachname||"")).trim() || ""); },
   hat: function(code){ return !!CODES[code]; },
   beiAenderung: function(f){ HOERER.push(f); },
   rechteLaden: rechteLaden,
