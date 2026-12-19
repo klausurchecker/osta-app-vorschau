@@ -390,3 +390,17 @@ body[data-sim-lauf] #wzKopf{display:none}
 .fs-chips{scroll-padding-left:22px}
 #s-werkzeug .kc-inhalt .btn-primary,#s-werkzeug .btn-primary{color:var(--akzT)}   /* Dunkel: weiß auf Mint war 1,6:1 (Kontrastprüfer 19.12.) */
 .fs-chips button.an i{opacity:.85}   /* hell: 4,1:1 bei .7 (Kontrastprüfer 19.12.) */
+/* Hintergrund (Simon 19.12. abends, C): Kugeln auch auf Start und Klausur-Übersicht, Lernpfad bleibt ruhig */
+#s-start .p-bg,#s-klausur .p-bg{position:absolute;z-index:0;pointer-events:none;background:url(bilder/kugel_hell.webp) center/contain no-repeat}
+#s-start .p-bg.a,#s-klausur .p-bg.a{right:-90px;top:-30px;width:380px;height:380px;filter:blur(1px) saturate(1.3)}
+#s-start .p-bg.b,#s-klausur .p-bg.b{left:-120px;top:430px;width:300px;height:300px;filter:blur(2px);opacity:.9;transform:rotate(140deg)}
+:root[data-theme="dark"] #s-start .p-bg,:root[data-theme="dark"] #s-klausur .p-bg{background-image:url(bilder/kugel_dunkel.webp);opacity:.55}
+#s-start,#s-klausur{position:relative;overflow:hidden}
+#s-start>*:not(.p-bg),#s-klausur>*:not(.p-bg){position:relative;z-index:1}
+/* Mac (Annahme A, bis Simon bestätigt): Kugeln am Fensterrand statt an der 860-px-Spalte, sonst abgeschnitten */
+@media (min-width:900px){
+ #s-wdh .p-bg,#s-werkzeug .p-bg,#s-profil .p-bg,#s-start .p-bg,#s-klausur .p-bg{position:fixed}
+ #s-wdh .p-bg.a,#s-werkzeug .p-bg.a,#s-profil .p-bg.a,#s-start .p-bg.a,#s-klausur .p-bg.a{right:-120px;left:auto;top:-70px;width:470px;height:470px}
+ #s-wdh .p-bg.b,#s-werkzeug .p-bg.b,#s-profil .p-bg.b,#s-start .p-bg.b,#s-klausur .p-bg.b{left:150px;top:auto;bottom:-150px;width:380px;height:380px}
+}
+@media print{.p-bg{display:none!important}}

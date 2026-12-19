@@ -562,7 +562,7 @@ RENDER.start = function(){
   if(weak) h += '<button class="k3 karte-zeile breit" id="heuteDran" style="padding:16px 18px"><span class="hd-symb">'+ic("wdh",22)+'</span><span class="t"><b style="font-size:15.5px">Heute dran</b><span class="leise" style="display:block;font-size:13px;margin-top:2px">'+weak+(weak===1?" Thema wartet":" Themen warten")+'</span></span><span class="leise">'+ic("pfeil",20)+'</span></button>';
   if(P.werkzeuge.simulator) h += '<button class="k3 karte-zeile" id="probeKarte" style="padding:16px 18px">'+ic("klausur",22)+'<span class="t"><b style="font-size:15.5px">Klausursimulator</b><span class="leise" style="display:block;font-size:13px;margin-top:2px">Probeklausur · alle Kapitel</span></span><span class="leise">'+ic("pfeil",20)+'</span></button>';
   h += waZeile(true)+'</div>';
-  $("s-start").innerHTML = h;
+  $("s-start").innerHTML = '<i class="p-bg a" aria-hidden="true"></i><i class="p-bg b" aria-hidden="true"></i>'+h;
   $("fachTaste").onclick = fachWechselnBlatt;
   $("weiterKarte").onclick = function(){ if(an!==null) openLesson(an, {schritt:ST.schritt[an]||1}); else if(dc<tot) kaufBlatt(null); else zeige("wdh"); };
   var hd=$("heuteDran"); if(hd) hd.onclick=function(){ zeige("wdh"); };
@@ -785,7 +785,7 @@ RENDER.klausur = function(){
   var liste=[["simulator","Klausursimulator","Probeklausur unter echten Bedingungen","klausur"],["spick","Formelsammlung","Alle Formeln auf einen Blick, auch zum Ausdrucken","buch"],["plan","Notfallplan","Dein Lernplan bis zur Klausur","uhr"]].filter(function(x){ return w[x[0]]; });
   if(!liste.length) h += '<div class="k3" style="padding:18px"><b>Für '+esc(P.name)+' gibt es noch keine Probeklausur.</b><p class="leise" style="margin-top:6px;font-size:14px;line-height:1.5">Lerne die Kapitel im Lernpfad. Der Selbsttest am Ende jedes Kapitels zeigt dir, was sitzt.</p></div>';
   else h += '<div class="k3" style="overflow:hidden">'+liste.map(function(x){ return '<button class="zeile" data-w="'+x[0]+'"><span style="color:var(--akz)">'+ic(x[3],22)+'</span><span><b>'+x[1]+'</b><span class="leise" style="display:block;font-size:13px;margin-top:2px">'+x[2]+'</span></span><span class="rechts">'+ic("weiter",18)+'</span></button>'; }).join("")+'</div>';
-  $("s-klausur").innerHTML=h;
+  $("s-klausur").innerHTML='<i class="p-bg a" aria-hidden="true"></i><i class="p-bg b" aria-hidden="true"></i>'+h;
   $("s-klausur").querySelectorAll("[data-w]").forEach(function(b){ b.onclick=function(){ werkzeugOeffnen(b.dataset.w); }; });
 };
 function werkzeugOeffnen(w){
