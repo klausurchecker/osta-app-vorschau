@@ -372,16 +372,31 @@ function unterBinden(id, ersatz){ var b=$(id); if(b) b.onclick=function(){ zurue
 (function(){
   var eigen = (navigator.standalone===true) || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
   if(!eigen) return;
-  var sx=0, sy=0, zug=false, el=null;
-  document.addEventListener("touchstart", function(e){ if(POS<1 || LAEDT) return; var t=e.touches[0]; if(t.clientX>24) return;
-    sx=t.clientX; sy=t.clientY; zug=true; el=document.querySelector(".screen.an"); }, {passive:true});
+  /* Simon 20.12. am iPhone: Zurückwischen aus Hilfe/Impressum/AGB landete zwei Schritte zurück (Wiederholen statt Profil).
+     Ursache: iOS bietet in der Home-Bildschirm-App inzwischen selbst ein Zurückwischen, diese Geste kam obendrauf.
+     Jetzt: Löst das System während einer Wischbewegung selbst ein Zurück aus, macht diese Geste nichts und bleibt
+     auf diesem Gerät dauerhaft aus (Merker "kc-zurueck-system"). */
+  /* Erkennung nur nach echter Wischbewegung (über 12 px nach rechts), nie nach einem Tipp auf den Zurück-Knopf am linken Rand */
+  var sx=0, sy=0, zug=false, el=null, t0=0, wischZeit=0, popZeit=0, aus=false, EIGEN_ZURUECK=false;
+  try { aus = localStorage.getItem("kc-zurueck-system")==="1"; } catch(e){}
+  window.addEventListener("popstate", function(){ popZeit=Date.now();
+    if(wischZeit && Date.now()-wischZeit<1500 && !EIGEN_ZURUECK){ aus=true; zug=false; wischZeit=0; if(el){ el.style.transition="none"; el.style.transform=""; }
+      try { localStorage.setItem("kc-zurueck-system","1"); } catch(e){} } });
+  document.addEventListener("touchstart", function(e){ if(aus || POS<1 || LAEDT) return; var t=e.touches[0]; if(t.clientX>24) return;
+    sx=t.clientX; sy=t.clientY; zug=true; t0=Date.now(); el=document.querySelector(".screen.an"); }, {passive:true});
   document.addEventListener("touchmove", function(e){ if(!zug || !el) return; var t=e.touches[0], dx=t.clientX-sx, dy=t.clientY-sy;
     if(dx<12 && Math.abs(dy)>Math.abs(dx)){ zug=false; el.style.transform=""; return; }
+    if(dx>12) wischZeit=Date.now();
     if(dx>0){ el.style.transition="none"; el.style.transform="translateX("+dx+"px)"; } }, {passive:true});
   function ende(e){ if(!zug || !el) return; zug=false; var t=(e.changedTouches||[])[0], dx=t ? t.clientX-sx : 0, x=el;
-    if(dx>80){ x.style.transition="transform .2s ease-out"; x.style.transform="translateX(100%)"; setTimeout(function(){ x.style.transition="none"; x.style.transform=""; zurueck("start"); }, 190); }
-    else { x.style.transition="transform .2s ease-out"; x.style.transform=""; } }
-  document.addEventListener("touchend", ende, {passive:true}); document.addEventListener("touchcancel", ende, {passive:true});
+    if(dx>80){ var start=t0; x.style.transition="transform .2s ease-out"; x.style.transform="translateX(100%)";
+      setTimeout(function(){ x.style.transition="none"; x.style.transform="";
+        if(aus || popZeit>=start) return;   /* das System hat schon zurückgeblättert */
+        EIGEN_ZURUECK=true; wischZeit=0; zurueck("start"); setTimeout(function(){ EIGEN_ZURUECK=false; }, 400); }, 320); }
+    else { wischZeit=0; x.style.transition="transform .2s ease-out"; x.style.transform=""; } }
+  document.addEventListener("touchend", ende, {passive:true});
+  /* touchcancel = das System hat die Bewegung übernommen (z. B. sein eigenes Zurückwischen): dann selbst nichts tun */
+  document.addEventListener("touchcancel", function(){ if(!zug) return; zug=false; if(el){ el.style.transition="transform .2s ease-out"; el.style.transform=""; } }, {passive:true});
 })();
 /* Richtung des Wechsels (Bewertung B6): tiefer hinein = von rechts, zurück = von links, zwischen Tabs nur Einblenden */
 var TIEFE = {lektion:1, werkzeug:1, konto:1, hilfe:1, recht:1, faecher:1};
@@ -1093,12 +1108,16 @@ function fsPdfAblegen(f){
   if(!navigator.serviceWorker || !navigator.serviceWorker.controller || FS_PDF[f]) return;
   var kap = (f===F && FS.kap) ? FS.kap : [];
   FS_PDF[f] = "laeuft";
-  Promise.all(["formelsammlung.pdf"].concat(kap.map(function(k){ return "kapitel_"+String(k.nr).replace(/[^A-Za-z0-9]/g,"")+".pdf"; }))
-    .map(function(datei){ return fetch("pdf/"+f+"/"+datei).then(function(r){ if(r.status!==200) throw new Error(datei); return r.arrayBuffer(); }); }))
-    .then(function(){ FS_PDF[f] = "ok"; FS_PDF_N[f] = 0; },
+  fsSeitenbilder(f).then(function(bilder){
+    return Promise.all(["formelsammlung.pdf"].concat(kap.map(function(k){ return "kapitel_"+String(k.nr).replace(/[^A-Za-z0-9]/g,"")+".pdf"; })).concat(bilder)
+      .map(function(datei){ return fetch("pdf/"+f+"/"+datei).then(function(r){ if(r.status!==200) throw new Error(datei); return r.arrayBuffer(); }); }));
+  }).then(function(){ FS_PDF[f] = "ok"; FS_PDF_N[f] = 0; },
           function(){ delete FS_PDF[f]; var n = FS_PDF_N[f] = (FS_PDF_N[f]||0) + 1; if(n < 3) setTimeout(function(){ fsPdfAblegen(f); }, 4000*n); });   /* zwei Wiederholungen nach 4 und 8 s */
 }
 var FS_PDF_N = {};
+/* Seitenbilder der PDF-Ansicht (20.12.): Seitenplan zuerst (wird dabei selbst abgelegt), dann alle Seitenbilder */
+function fsSeitenbilder(f){ return fetch("pdf/"+f+"/seiten.json").then(function(r){ if(r.status!==200) throw new Error("seiten.json"); return r.json(); })
+  .then(function(p){ PDFA.plan[f]=p; var l=[]; for(var i=1;i<=p.seiten;i++) l.push("seite_"+String(i).padStart(2,"0")+".webp"); return l; }); }
 window.addEventListener("online", function(){ if(FS.kap && F && FS_PDF[F]!=="ok") fsPdfAblegen(F); });
 function formelnZeichnen(){
   var an=FS.an, d=FS.box, pdf='<button class="zurueck" id="fsPdf" style="margin-left:auto;padding:0 14px">'+ic("druck",17)+' PDF</button>';
@@ -1107,10 +1126,7 @@ function formelnZeichnen(){
   $("wzZurueck").onclick=function(){ if(FS.an===null) zurueck("klausur"); else { FS.an=null; formelnZeichnen(); window.scrollTo(0,FS.y||0); } };
   /* PDF (Simon 19.12.): fertige Datei statt Druckdialog, der in der Home-Bildschirm-App nichts tut.
      Übersicht = ganze Sammlung, Kapitelseite = nur dieses Kapitel. */
-  $("fsPdf").onclick=function(){
-    var datei = an===null ? "formelsammlung.pdf" : "kapitel_"+String(FS.kap[an].nr).replace(/[^A-Za-z0-9]/g,"")+".pdf";
-    window.open("pdf/"+F+"/"+datei, "_blank", "noopener");
-  };
+  $("fsPdf").onclick=function(){ pdfAnsicht(an===null ? null : FS.kap[an].nr); };
   var h='<div class="fs-neu">';
   if(an===null){
     h+='<p class="unter" style="margin-top:-4px">Alle Formeln aus '+esc(P.name)+', nach Kapiteln. Tipp ein Kapitel an.</p><div class="glas trenn" style="overflow:hidden">'+
@@ -1125,6 +1141,58 @@ function formelnZeichnen(){
   d.innerHTML=h+'</div>';
   d.querySelectorAll("[data-i]").forEach(function(b){ b.onclick=function(){ FS.y=window.scrollY||0; FS.an=+b.dataset.i; formelnZeichnen(); window.scrollTo(0,0); }; });
   var ch=$("fsChips"), akt=ch && ch.querySelector(".an"); if(akt) ch.scrollLeft = Math.max(0, ch.scrollLeft + akt.getBoundingClientRect().left - ch.getBoundingClientRect().left - 22);
+}
+/* PDF-Ansicht (Simon 20.12.2026): Die PDF ging bisher bildschirmfüllend auf, zurück kam man nur per Wischen.
+   Jetzt eigenes Fenster in der App: oben Schließen (X), Titel und „Sichern oder drucken“ (Teilen-Menü des Geräts mit der echten PDF);
+   darunter die Seiten als Bilder (pdf/<fach>/seite_NN.webp, Seitenplan seiten.json). Tippen auf eine Seite vergrößert sie.
+   Zurückwischen schließt das Fenster (eigener Verlaufseintrag). Kapitelseite: nur die Seiten dieses Kapitels und dessen PDF. */
+var PDFA = {offen:false, plan:{}, lauf:0, schliesst:false};
+function pdfName(nr){ return "Klausur-Checker_"+P.name.replace(/\s+/g,"-")+"_Formelsammlung"+(nr===null?"":"_Kapitel-"+nr)+".pdf"; }
+function pdfAnsicht(nr){
+  if(PDFA.offen) return;   /* Doppelklick: kein zweites Fenster, kein zweiter Verlaufseintrag (Codex-Befund 20.12.) */
+  var f=F, datei = nr===null ? "formelsammlung.pdf" : "kapitel_"+nr+".pdf";
+  var v=$("pdfAnsicht"); if(!v){ v=document.createElement("div"); v.id="pdfAnsicht"; v.setAttribute("role","dialog"); v.setAttribute("aria-modal","true"); document.body.appendChild(v); }
+  v.setAttribute("aria-label", nr===null ? "Formelsammlung als PDF" : "Kapitel "+nr+" als PDF");
+  v.innerHTML='<div class="pa-kopf"><button class="pa-zu" id="paZu" aria-label="Schließen">'+ic("x",22,2.4)+'</button><div class="pa-titel"><b>'+(nr===null?"Formelsammlung":"Kapitel "+nr)+'</b><small>'+esc(P.name)+' · PDF</small></div>'+
+    '<button class="pa-teilen" id="paTeilen" aria-label="PDF sichern oder drucken">'+ic("druck",17)+' PDF sichern</button></div><div class="pa-seiten" id="paSeiten"><p class="leise" style="text-align:center;margin-top:40px">Seiten werden geladen …</p></div>';
+  var lauf=++PDFA.lauf;   /* je Öffnung eine Nummer: späte Antworten einer früheren Öffnung ändern nichts (Codex-Befund R2) */
+  v.classList.add("an"); document.body.classList.add("pa-offen"); PDFA.offen=true; PDFA.schliesst=false; PDFA.oeffner=document.activeElement; PDFA.seit=Date.now();
+  /* Hintergrund sperren: Tab und Klicks erreichen nur noch das PDF-Fenster (Codex-Befund 20.12.). */
+  PDFA.gesperrt=[].filter.call(document.body.children, function(el){ return el!==v && !el.inert && el.tagName!=="SCRIPT"; });
+  PDFA.gesperrt.forEach(function(el){ el.inert=true; });
+  try { history.pushState({kcPdf:1}, ""); } catch(e){}
+  $("paZu").onclick=pdfZu; $("paZu").focus({preventScroll:true});
+  $("paTeilen").onclick=function(){ if(Date.now()-PDFA.seit<500) return; pdfTeilen("pdf/"+f+"/"+datei, pdfName(nr)); };   /* zweiter Klick eines Doppelklicks startet keinen Download */
+  var zeigen=function(plan){
+    if(!PDFA.offen || PDFA.lauf!==lauf) return;
+    var von=1, bis=plan.seiten; if(nr!==null && plan.kapitel[nr]){ von=plan.kapitel[nr][0]; bis=plan.kapitel[nr][1]; }
+    var h=""; for(var i=von;i<=bis;i++) h+='<button class="pa-seite" aria-label="Seite '+(i-von+1)+' vergrößern"><img src="pdf/'+f+'/seite_'+String(i).padStart(2,"0")+'.webp" alt="Seite '+(i-von+1)+' von '+(bis-von+1)+'" loading="'+(i-von<2?"eager":"lazy")+'" width="1240" height="1754"></button>';
+    var sp=$("paSeiten"); if(!sp) return; sp.innerHTML=h+'<p class="leise pa-hinweis">Tipp auf eine Seite, um sie zu vergrößern.</p>';
+    sp.querySelectorAll(".pa-seite").forEach(function(b){ b.onclick=function(){ b.classList.toggle("gross"); }; });
+  };
+  /* Ohne Seitenplan (offline beim ersten Mal, Netz hängt): nach 8 s Hinweis statt endlosem „wird geladen“; kommt der Plan später, ersetzt er den Hinweis. */
+  var hinweis=function(){ if(!PDFA.offen || PDFA.lauf!==lauf) return; var sp=$("paSeiten"); if(sp && !sp.querySelector(".pa-seite")) sp.innerHTML='<p class="leise" style="text-align:center;margin-top:40px">Die Vorschau lädt gerade nicht. Mit „PDF sichern“ bekommst du die PDF trotzdem.</p>'; };
+  if(PDFA.plan[f]) zeigen(PDFA.plan[f]);
+  else { var uhr=setTimeout(hinweis, 8000);
+    fetch("pdf/"+f+"/seiten.json").then(function(r){ if(!r.ok) throw 0; return r.json(); }).then(function(p){ clearTimeout(uhr); PDFA.plan[f]=p; zeigen(p); })
+      .catch(function(){ clearTimeout(uhr); hinweis(); }); }
+}
+function pdfZu(){ if(!PDFA.offen || PDFA.schliesst) return;   /* zweites X/Esc vor dem popstate: kein zweiter Schritt zurück (Codex-Befund R2) */
+  try { if(history.state && history.state.kcPdf){ PDFA.schliesst=true; history.back(); return; } } catch(e){} pdfSchliessen(); }
+function pdfSchliessen(){ PDFA.offen=false; PDFA.schliesst=false; PDFA.lauf++; (PDFA.gesperrt||[]).forEach(function(el){ el.inert=false; }); PDFA.gesperrt=[];
+  var v=$("pdfAnsicht"); if(v){ v.classList.remove("an"); v.innerHTML=""; } document.body.classList.remove("pa-offen");
+  var b=(PDFA.oeffner && document.contains(PDFA.oeffner)) ? PDFA.oeffner : $("fsPdf"); if(b && b.focus) b.focus({preventScroll:true}); }
+window.addEventListener("popstate", function(){ if(PDFA.offen) pdfSchliessen(); });
+document.addEventListener("keydown", function(e){ if(e.key==="Escape" && PDFA.offen) pdfZu(); });
+function pdfTeilen(url, name){
+  /* iPhone/Android: Teilen-Menü mit der Datei (In Dateien sichern, Drucken, Mail …). Sonst: Herunterladen. */
+  var laden=function(){ var a=document.createElement("a"); a.href=url; a.download=name; document.body.appendChild(a); a.click(); a.remove(); };
+  if(!navigator.canShare || !window.File){ laden(); return; }
+  fetch(url).then(function(r){ if(!r.ok) throw 0; return r.blob(); }).then(function(b){
+    var fi=new File([b], name, {type:"application/pdf"});
+    if(navigator.canShare({files:[fi]})) return navigator.share({files:[fi], title:name.replace(/_/g," ").replace(/\.pdf$/,"")}).catch(function(e){ if(!e || e.name!=="AbortError") laden(); });
+    laden();
+  }).catch(laden);
 }
 function formelnDrucken(){
   var alt=$("screen-spick"); if(alt) alt.remove();
@@ -1371,7 +1439,7 @@ RENDER.recht = function(o){
 var HC_KATALOG = [
   {w:["passwort","kennwort","login vergessen"], a:'<b>Passwort ändern:</b> Angemeldet tippst du im Profil oben auf dein Konto, dann auf „Passwort ändern“.<br><b>Passwort vergessen:</b> Beim Anmelden auf „Passwort vergessen?“ tippen. Du bekommst eine E-Mail mit einem Link.'},
   {w:["preis","kosten","kostet","kaufen","bezahl","komplettpaket","bundle","paket","euro","€"], nurKauf:true, a:'<b>Komplettpaket: '+PREIS.paket+'</b> – alle Kapitel in der App, das Workbook mit allen Handouts per E-Mail und die Live-Q&amp;A gratis dazu.<br><b>Kapitel-Bundle: '+PREIS.bundle+'</b> – Lektion und Handout-PDF für ein Kapitel.', knopf:["Pakete ansehen","kauf"]},
-  {w:["freischalt","gekauft","kauf-mail","start-passwort","startpasswort","nicht frei","gesperrt"], a:'Melde dich mit der E-Mail-Adresse aus deinem Kauf an: Profil → oben antippen → Anmelden. Das Start-Passwort steht in deiner Kauf-Mail. Danach sind deine Kapitel frei.'},
+  {w:["freischalt","gekauft","kauf-mail","start-passwort","startpasswort","nicht frei","gesperrt"], paar:[["schalt"," frei"],["kapitel","kaufen"]], a:'Melde dich mit der E-Mail-Adresse aus deinem Kauf an: Profil → oben antippen → Anmelden. Das Start-Passwort steht in deiner Kauf-Mail. Danach sind deine Kapitel frei.'},
   {w:["fortschritt","gerät","handy","laptop","synchron","verloren"], a:'Ohne Konto bleibt dein Fortschritt nur auf diesem Gerät. Wenn du angemeldet bist, speichert dein Konto erledigte Kapitel, Selbsttest-Ergebnisse und schwache Themen. Die findest du auf jedem Gerät wieder, auf dem du dich anmeldest, ebenso die Stelle in der Lektion und deinen Wiederholen-Stand. Nur ein selbst eingetragener Klausurtermin bleibt auf dem Gerät.'},
   {w:["fach hinzu","anderes fach","neues fach","fächer"], paar:[[" fach","entfern"],[" fach","lösch"],[" fach","weg"],[" fach","raus"],["fächer","entfern"],["fächer","lösch"]], a:'<b>Fach entfernen:</b> Profil → unter „Meine Fächer“ die Fächerzeile antippen → „Bearbeiten“, dann beim Fach auf das Minus tippen.<br><b>Fach dazunehmen:</b> Profil → „Fach hinzufügen“. Zwischen deinen Fächern wechselst du oben auf der Startseite mit „Fach“.'},
   {w:["formelsammlung","formel","pdf","drucken","ausdruck"], werkzeug:"spick", a:'Klausur → Formelsammlung. Oben rechts lädst du sie als PDF, entweder die ganze Sammlung oder nur das geöffnete Kapitel.'},
@@ -1392,11 +1460,82 @@ function hcAntwort(f){
     if(p>bp){ bp=p; best=i; } });
   return best;
 }
+/* Simon 20.12.: „Was ist der Inhalt von Kapitel 4?“ bekam keine Antwort. Ohne KI, nur aus den Daten des Fachs:
+   Titel, Themen und Leitsatz des Kapitels. Die Antwort wird beim Fragen festgehalten (gilt fürs Fach von damals). */
+function hcKapitel(f){
+  var t=f.toLowerCase(); if(!P || !P.kapitel) return null;
+  var m=t.match(/kap(?:itel|\.)?\s*(\d{1,2})\b/), n=m ? +m[1] : null;
+  if(n===null){
+    if(!/kapitel/.test(t) || !/(welche|alle|übersicht|liste|wie viele|was gibt|gibt es)/.test(t)) return null;
+    return {a:'<b>'+esc(P.name)+'</b> hat '+P.kapitel.length+' Kapitel:<br>'+P.kapitel.map(function(k){ return k.n+' · '+k.t; }).join('<br>')};
+  }
+  var k=lesson(n);
+  if(!k) return {a:esc(P.name)+' hat die Kapitel 1 bis '+P.kapitel.length+'. Ein Kapitel '+n+' gibt es hier nicht.'};
+  var th=(P.themen||{})[n]||[], ls=(P.leitsaetze||[])[n-1];
+  return {kap:n, a:'<b>Kapitel '+n+' · '+k.t+'</b>'+(k.s?'<br>'+esc(k.s):'')+
+    (th.length?'<br><br><b>Themen:</b> '+th.map(esc).join(' · '):'')+(ls?'<br><br><i>'+esc(ls)+'</i>':'')};
+}
+/* Suche in der App (Simon 20.12.2026: „was ohne KI machbar wäre … dass man da hinlotst … Verlinkung zur richtigen Formel oder Textstelle“).
+   Durchsucht nur, was in der App steht: Formelsammlung und die Schritte der Lektionen. Kurze Treffer (Formel) stehen direkt in der Antwort,
+   dazu ein Knopf zur Stelle. Gewichtung: seltene Wörter zählen mehr; ein Treffer muss mindestens die Hälfte der Fragewörter enthalten, die es in der App gibt. */
+var HS = {fach:null, docs:null};
+var HS_STOP = " aber alle allem also auch auf aus bei bin bis bitte das dass dem den der des die dies diese diesem dieser doch dort du durch ein eine einem einen einer eines er es für gibt gib habe hat hier ich ihr im in ist ja kann kannst man mir mich mit muss musst nach nicht noch nur oder schon sich sie sind so über um und uns von vor was wann warum welche welcher welches welchen wenn wer werde wie wieso wird wo zu zum zur erklär erkläre erklären erklärt bedeutet heißt heisst meint genau mal formel formeln kapitel steht stehen finde finden zeig zeige berechne berechnen rechne rechnen bekomme brauche lautet geht funktioniert nehme nehmen benutze verwende verwenden gilt sagt wetter morgen heute ";
+function hsWoerter(t){ return String(t||"").toLowerCase().replace(/[^a-zäöüß0-9²]+/g," ").split(" ").filter(Boolean); }
+function hsStamm(w){ var k=w.replace(/(ungen|ung|en|er|es|e|n|s)$/,""); return k.length>=5 ? k : w; }   /* nie kürzer als 5 Zeichen: „morgen“ darf nicht „De Morgan“ treffen */
+function hsTrifft(arr, t){ for(var i=0;i<arr.length;i++){ var w=arr[i]; if(t.length>=5 ? w.indexOf(t)>=0 : w.indexOf(t)===0) return true; } return false; }
+function hsIndex(){
+  if(HS.fach===F && HS.docs) return HS.docs;
+  var docs=[];
+  if(P.werkzeuge && P.werkzeuge.spick) formelnLesen().forEach(function(k, ki){ k.formeln.forEach(function(f, fi){ var n=txt(f.name);
+    docs.push({art:"f", ki:ki, fi:fi, kap:k.nr, nr:k.nr+"."+(fi+1), titel:n, formel:f.formel, kopf:hsWoerter(n), text:hsWoerter(n+" "+txt(f.formel)+" "+txt(f.hinweis))}); }); });
+  (P.kapitel||[]).forEach(function(k){ var tpl=$("lesson-"+k.n); if(!tpl) return;
+    tpl.content.querySelectorAll(".lstep").forEach(function(st, i){ var h=st.querySelector("h2,h3"), ht=h ? h.textContent.replace(/\s+/g," ").trim() : "", roh=(st.textContent||"").replace(/\s+/g," ").trim();
+      docs.push({art:"l", kap:k.n, schritt:i+1, titel:ht, kopf:hsWoerter(ht), text:hsWoerter(roh), roh:roh}); }); });
+  HS.fach=F; HS.docs=docs; return docs;
+}
+/* Organisatorisches (Termine, Fristen, Anmeldung, Noten) gehört ans Team, nicht in die Stoffsuche: „Kann ich die Klausur verschieben?“ traf sonst den Verschiebungssatz (Gesamtprüfung 20.12.2026) */
+var HS_ORGA = /(\bverschieb(en|e|t)\b|verschoben|\btermin|\bfrist|anmeld|abmeld|rücktritt|ruecktritt|krank|attest|prüfungsamt|pruefungsamt|dozent|professor|\bnoten?\b|bestanden|durchgefallen|zulassung|raum\b|uhrzeit)/i;
+function hcSuche(frage){
+  if(!P || HS_ORGA.test(frage)) return null;
+  var q=[]; hsWoerter(frage).forEach(function(w){ if(HS_STOP.indexOf(" "+w+" ")>=0) return; w=hsStamm(w); if((w.length>=4 || (w.length>=2 && /\d/.test(w))) && q.indexOf(w)<0) q.push(w); });
+  if(!q.length) return null;
+  var docs=hsIndex(), N=docs.length||1, idf={};
+  q.forEach(function(t){ var n=0; docs.forEach(function(d){ if(hsTrifft(d.text, t)) n++; }); idf[t]= n ? Math.log(1+N/n) : 0; });
+  var da=q.filter(function(t){ return idf[t]>0; }).sort(function(a,b){ return idf[b]-idf[a]; }), mind=Math.max(1, Math.ceil(q.length/2));
+  if(da.length<mind) return null;   /* die meisten Fragewörter kommen in der App nicht vor: keine Stoff-Frage */
+  var tr=docs.map(function(d){ var sc=0, m=0, sp=null;
+    da.forEach(function(t){ if(hsTrifft(d.text, t)){ m++; if(!sp) sp=t; sc+=idf[t]*(hsTrifft(d.kopf, t)?2:1); } });
+    return m>=mind ? {d:d, s:d.art==="f" ? sc*1.3 : sc, sp:sp} : null; })
+    .filter(Boolean).sort(function(a,b){ return b.s-a.s; });
+  if(!tr.length) return null;
+  var best=tr[0].s, fo=tr.filter(function(x){ return x.d.art==="f" && x.s>=best*0.6; })[0],
+      le=tr.filter(function(x){ return x.d.art==="l" && x.s>=best*0.5; }).slice(0, fo ? 1 : 2);
+  var a='<b>Das steht dazu in der App:</b>', links=[];
+  if(fo){ a+='<div class="hc-formel"><span class="cap">Formel '+fo.d.nr+'</span><b>'+esc(fo.d.titel)+'</b><div class="f">'+fo.d.formel+'</div></div>'; links.push({art:"f", ki:fo.d.ki, fi:fo.d.fi, kap:fo.d.kap, nr:fo.d.nr}); }
+  le.forEach(function(x){ var r=x.d.roh.replace(/^(Kapitel \d+ · Einstieg|Abschnitt \d+ von \d+)\s*/,""); if(x.d.titel && r.indexOf(x.d.titel)===0) r=r.slice(x.d.titel.length).trim(); var lo=r.toLowerCase(), i=Math.max(0, lo.indexOf(x.sp)), von=Math.max(0, i-70); if(von>0){ var lz=r.indexOf(" ", von); if(lz>0 && lz<i) von=lz+1; } var aus=r.slice(von, von+190); if(von+190<r.length) aus=aus.replace(/\s+\S*$/,"");
+    a+='<div class="hc-stelle"><span class="cap">Kapitel '+x.d.kap+(x.d.titel?' · '+esc(x.d.titel):'')+'</span><p>'+(von>0?'… ':'')+esc(aus)+(von+190<r.length?' …':'')+'</p></div>';
+    links.push({art:"l", kap:x.d.kap, schritt:x.d.schritt}); });
+  return {a:a, links:links};
+}
+function hcLinkKnopf(l){
+  if(l.art==="f") return 'Formel '+l.nr+' öffnen';
+  return unlocked(l.kap) ? 'Stelle in Kapitel '+l.kap+' öffnen' : 'Kapitel '+l.kap+' freischalten';
+}
+function hcLinkOeffnen(l){
+  if(l.art==="l"){ openLesson(l.kap, {schritt:l.schritt}); return; }
+  werkzeugOeffnen("spick"); if(!FS || FS.fach!==F) return;
+  FS.an=l.ki; formelnZeichnen(); window.scrollTo(0,0);
+  var el=FS.box.querySelectorAll(".formel")[l.fi]; if(!el) return;
+  el.scrollIntoView({block:"center", behavior:STILL?"auto":"smooth"}); el.classList.add("hc-ziel"); setTimeout(function(){ el.classList.remove("hc-ziel"); }, 2400);
+}
 function hcTeam(v){
   return '<div class="hc-knoepfe" style="margin-top:10px"><a href="mailto:'+KONTAKT.mail+'?subject='+encodeURIComponent("Frage zum Klausur-Checker"+(P?" ("+P.kuerzel+")":""))+'&body='+encodeURIComponent(v)+'">'+ic("mail",16)+' E-Mail</a><a href="https://wa.me/'+KONTAKT.wa+'?text='+encodeURIComponent(v)+'" target="_blank" rel="noopener">'+ic("blase",16)+' WhatsApp</a></div>';
 }
 function hcBlasen(e, i){
   var h='<div class="blase ich">'+esc(e.f)+'</div>';
+  if(e.a && e.links) return h+'<div class="blase sie"><span class="hc-von">Klausur-Checker</span>'+e.a+(e.fach===F ? '<div class="hc-links">'+e.links.map(function(l, j){ return '<button class="pill neben hc-link" data-i="'+i+'" data-l="'+j+'" style="height:40px;font-size:14px">'+hcLinkKnopf(l)+'</button>'; }).join("")+'</div>' : '')+
+    '<p class="hc-frage">Nicht das Richtige? <button data-hilf="nein" data-i="'+i+'">Team fragen</button></p>'+(e.hilf==="nein" ? hcTeam(e.f) : '')+'</div>';
+  if(e.a) return h+'<div class="blase sie"><span class="hc-von">Klausur-Checker</span>'+e.a+(e.kap&&e.fach===F?'<div style="margin-top:10px"><button class="pill neben hc-kap" data-kap="'+e.kap+'" style="height:40px;font-size:14px">Kapitel '+e.kap+' öffnen</button></div>':'')+'</div>';
   if(e.k===null || e.k===undefined) return h+'<div class="blase sie"><span class="hc-von">Klausur-Checker</span>Dazu habe ich keine sichere Antwort. Schick deine Frage direkt an unser Team, wir antworten dir persönlich.'+hcTeam(e.f)+'</div>';
   var k=HC_KATALOG[e.k];
   h+='<div class="blase sie"><span class="hc-von">Klausur-Checker</span>'+(typeof k.a==="function"?k.a():k.a)+(k.knopf?'<div style="margin-top:10px"><button class="pill neben hc-kauf" style="height:40px;font-size:14px">'+k.knopf[0]+'</button></div>':'')+(k.team?hcTeam(e.f):'');
@@ -1409,11 +1548,13 @@ function hcZeichnen(){
   vl.innerHTML = V.length ? '<p class="hc-trenner">Dein Verlauf · gespeichert auf diesem Gerät</p>'+V.map(hcBlasen).join("") : '';
   vl.querySelectorAll("[data-hilf]").forEach(function(b){ b.onclick=function(){ var V2=Speicher.lesen("hilfe-v1", []); V2[+b.dataset.i].hilf=b.dataset.hilf; Speicher.schreiben("hilfe-v1", V2); hcZeichnen(); }; });
   vl.querySelectorAll(".hc-kauf").forEach(function(b){ b.onclick=function(){ kaufBlatt(null); }; });
+  vl.querySelectorAll(".hc-link").forEach(function(b){ b.onclick=function(){ var e=V[+b.dataset.i], l=e && e.links && e.links[+b.dataset.l]; if(l) hcLinkOeffnen(l); }; });
+  vl.querySelectorAll(".hc-kap").forEach(function(b){ b.onclick=function(){ var n=+b.dataset.kap; if(unlocked(n)) openLesson(n, {schritt: ST.done[n] ? 1 : (ST.schritt[n]||1)}); else kaufBlatt("Kapitel "+n); }; });
 }
 RENDER.hilfe = function(){
   var h=unterKopf("hZ", "profil", "Hilfe und Kontakt")+
     '<div class="hc-knoepfe"><a href="mailto:'+KONTAKT.mail+'?subject='+encodeURIComponent("Frage zum Klausur-Checker ("+(P?P.kuerzel:"")+")")+'">'+ic("mail",18)+' E-Mail</a><a href="https://wa.me/'+KONTAKT.wa+'" target="_blank" rel="noopener">'+ic("blase",18)+' WhatsApp</a></div>'+
-    '<p class="leise" style="text-align:center;font-size:12.5px;line-height:1.45;margin:12px 10px 18px">Frag hier: Zu Bedienung, Konto und Preisen antwortet die App sofort. Alles andere geht mit einem Tipp an unser Team.</p><div id="hcVerlauf"></div>';
+    '<p class="leise" style="text-align:center;font-size:12.5px;line-height:1.45;margin:12px 10px 18px">Frag hier: Zu Bedienung, Konto und Preisen antwortet die App sofort. Bei Fragen zum Stoff zeigt sie dir die passende Formel oder Stelle in den Lektionen. Alles andere geht mit einem Tipp an unser Team.</p><div id="hcVerlauf"></div>';
   $("s-hilfe").innerHTML=h; unterBinden("hZ", "profil");
   hcZeichnen();
 };
@@ -1422,7 +1563,12 @@ RENDER.hilfe = function(){
   new ResizeObserver(function(){ if(e.offsetHeight) root.style.setProperty("--eingabe-h", e.offsetHeight+"px"); }).observe(e); })();
 $("hcEingabe").addEventListener("submit", function(e){
   e.preventDefault(); var v=$("hcText").value.trim(); if(!v) return;
-  var V=Speicher.lesen("hilfe-v1", []); V.push({f:v.slice(0,500), k:hcAntwort(v), z:Date.now()}); if(V.length>30) V=V.slice(-30);
+  var V=Speicher.lesen("hilfe-v1", []); /* Kapitelfrage nur, wenn sie nach dem Inhalt fragt oder der Katalog nichts weiß („Wie schalte ich Kapitel 5 frei?“ bleibt eine Katalogfrage) */
+  var hk=hcKapitel(v), kat=hcAntwort(v);
+  /* Bedienungsfragen (Freischalten, Kaufen, Anmelden …) gehen an den Katalog, auch wenn ein Inhaltswort dabei ist (Codex-Befund 20.12.). */
+  if(hk && kat!==null && (/(frei|kauf|gesperrt|öffn|oeffn|zugang|passwort|anmeld|login|preis|kosten|bezahl)/i.test(v) || !/(inhalt|worum|was ist|was kommt|thema|themen|lerne|behandelt|drin|geht es|übersicht)/i.test(v))) hk=null;
+  var hs = (!hk && kat===null) ? hcSuche(v) : null;
+  V.push(hk ? {f:v.slice(0,500), a:hk.a, kap:hk.kap||null, fach:F, z:Date.now()} : hs ? {f:v.slice(0,500), a:hs.a, links:hs.links, fach:F, z:Date.now()} : {f:v.slice(0,500), k:kat, z:Date.now()}); if(V.length>30) V=V.slice(-30);
   Speicher.schreiben("hilfe-v1", V); $("hcText").value=""; hcZeichnen();
   var l=$("hcVerlauf").lastElementChild; if(l) l.scrollIntoView({block:"end", behavior:STILL?"auto":"smooth"});
 });

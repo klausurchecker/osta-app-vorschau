@@ -525,3 +525,35 @@ body[data-screen=hilfe]::before{content:"";position:fixed;left:0;right:0;bottom:
 :root[data-theme="dark"] body[data-screen=hilfe]::before{background:linear-gradient(to bottom,rgba(11,16,13,0),var(--bg) 45%)}
 /* Bewertung D8 R4 (Fokus): Überschriften, die nach einem Wechsel den Fokus bekommen, zeigen keinen Rahmen */
 .screen h1[tabindex="-1"]:focus,.screen h2[tabindex="-1"]:focus,.screen[tabindex="-1"]:focus{outline:none}
+/* Kugeln (Simon 20.12. am iPhone): beim Hochziehen schnitt der Seitenrand die obere Kugel waagerecht ab, weiter unten wurde es leer.
+   Jetzt stehen beide Kugeln am Bildschirm fest (wie bisher schon am Mac): ganz sichtbar beim Hochziehen, beim Scrollen immer da.
+   Zweite Kugel links in der Bildschirmmitte (Simons Vorschlag). Gilt für Start, Klausur, Werkzeuge, Wiederholen, Profil. */
+#s-wdh .p-bg,#s-werkzeug .p-bg,#s-profil .p-bg,#s-start .p-bg,#s-klausur .p-bg{position:fixed}
+@media (max-width:899px){
+ #s-wdh .p-bg.b,#s-werkzeug .p-bg.b,#s-profil .p-bg.b,#s-start .p-bg.b,#s-klausur .p-bg.b{top:calc(50% - 110px)}
+}
+/* PDF-Ansicht mit Schließen-Knopf (Simon 20.12.2026) */
+#pdfAnsicht{position:fixed;inset:0;z-index:90;display:none;flex-direction:column;background:#E4E9E5}
+#pdfAnsicht.an{display:flex}
+:root[data-theme="dark"] #pdfAnsicht{background:#0B100D}
+body.pa-offen{overflow:hidden}
+.pa-kopf{display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;background:var(--fl);border-bottom:1px solid var(--linie)}
+.pa-zu{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--fl2);color:var(--ink);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.pa-titel{flex:1;min-width:0;line-height:1.2}
+.pa-titel b{display:block;font:600 17px/1.15 var(--kopf);letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pa-titel small{font-size:12.5px;color:var(--leise)}
+.pa-teilen{flex:none;display:flex;align-items:center;gap:6px;height:44px;padding:0 14px;border:0;border-radius:22px;background:var(--akz);color:var(--akzT);font:600 14px/1 var(--text);cursor:pointer}
+.pa-seiten{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:16px 14px calc(env(safe-area-inset-bottom) + 24px)}
+.pa-seite{display:block;width:100%;max-width:760px;margin:0 auto 14px;padding:0;border:0;background:#fff;border-radius:4px;box-shadow:0 2px 10px rgba(16,21,18,.14);overflow:hidden;cursor:zoom-in}
+.pa-seite img{display:block;width:100%;height:auto}
+.pa-seite.gross{width:220%;max-width:none;cursor:zoom-out}
+.pa-hinweis{text-align:center;font-size:13px;margin:4px 0 0}
+@media (max-width:380px){.pa-teilen{font-size:13px;padding:0 12px}}
+
+/* Suche im Hilfe-Chat (20.12.2026): Treffer direkt in der Antwort, Knopf zur Stelle */
+.hc-formel,.hc-stelle{margin:10px 0 0;padding:10px 12px;border-radius:14px;background:var(--fl2);border:1px solid var(--linie)}
+.hc-formel .cap,.hc-stelle .cap{display:block;color:var(--akz);margin-bottom:3px}
+.hc-formel .f{margin-top:8px;padding:9px 11px;border-radius:10px;background:var(--bg);font-size:15.5px;line-height:1.45;overflow-x:auto}
+.hc-stelle p{margin:0;font-size:14px;line-height:1.5}
+.hc-links{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.formel.hc-ziel{outline:3px solid var(--akz);outline-offset:3px;transition:outline-color .4s}

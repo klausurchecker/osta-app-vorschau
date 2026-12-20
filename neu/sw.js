@@ -25,6 +25,7 @@ self.addEventListener("activate", function(e){
 self.addEventListener("fetch", function(e){
   var r = e.request;
   if(r.method !== "GET" || new URL(r.url).origin !== self.location.origin) return;
+  if(r.headers.has("range") || r.destination === "audio") return;   /* Hörfassung (20.12.2026): Teilabrufe (206) direkt ans Netz, Safari braucht sie; der Cache nimmt keine 206 an */
   e.respondWith(fetch(r).then(function(antwort){
     if(antwort && antwort.ok){ var kopie = antwort.clone(); e.waitUntil(caches.open(KASTEN).then(function(c){ return c.put(r, kopie); })); }  /* Bewertung D1 R2: Speichern abwarten */
     return antwort;
