@@ -8,6 +8,77 @@
 var $ = function(id){ return document.getElementById(id); };
 var root = document.documentElement;
 var FAECHER = ["osta","ofin","omik","bmak","bmgt","bfin"];
+/* Eine Quelle für Preise (Bewertung D9, 19.12.2026): Kaufblatt, Hilfe und Simulator lesen nur hier. Stand Preismodell V3. */
+var PREIS = window.KC_PREIS = { paket:"49,90 €", bundle:"8,90 €", qa:"10,00 €" };
+var KONTAKT = { mail:"info@klausurchecker.de", wa:"4915204709375" };   /* eine Quelle für Mail und WhatsApp (D9) */
+/* Eine Quelle für Werkzeuge und Simulator-Modi (Bewertung D9 R4): Klausur-Liste, Werkzeugkopf, Hilfe und der Simulator
+   (werkzeuge.js liest KC_SIM_MODI, eingesetzt über werkzeug_huelle.py) nehmen Namen und Zahlen nur von hier. */
+var WERKZEUG = window.KC_WERKZEUG = { simulator:["Klausursimulator","Probeklausur unter echten Bedingungen","klausur"],
+                 spick:["Formelsammlung","Alle Formeln auf einen Blick, auch zum Ausdrucken","buch"],
+                 plan:["Lernplan bis zur Klausur","Rechnet rückwärts aus, wie viel du jeden Tag schaffen musst, damit alle Kapitel bis zur Klausur sitzen","uhr"] };
+var SIM_MODI = window.KC_SIM_MODI = {
+  kurz:     {key:"kurz",     label:"Kurz",     n:10, min:15},
+  klausur:  {key:"klausur",  label:"Klausur",  n:20, min:40, def:true},
+  marathon: {key:"marathon", label:"Marathon", n:30, min:60},
+  demo:     {key:"demo",     label:"Demo",     n:3,  min:0}
+};
+
+/* Eigener Klausurtermin (Bewertung A7/C9, 19.12.2026). termine.js bleibt eine unveränderte Kopie der Landingpage;
+   diese Hülle ergänzt nur: (1) abgelaufene Nachschreibe-Fenster zählen nicht mehr, (2) liegt die letzte Klausur über
+   30 Tage zurück, heißt es „Termin folgt“ statt „Klausur geschrieben“, (3) ohne offiziellen Termin gilt der Termin,
+   den man selbst einträgt (nur auf diesem Gerät). Ein offizieller künftiger Termin hat immer Vorrang. */
+function eigenZeit(f){ try { var z=localStorage.getItem("kc-termin-zeit-"+f); return /^\d{2}:\d{2}$/.test(z||"") ? z : "09:00"; } catch(e){ return "09:00"; } }
+function eigenTermin(f){ try { var v=localStorage.getItem("kc-termin-"+f); return /^\d{4}-\d{2}-\d{2}$/.test(v||"") && new Date(v+"T23:59")>new Date() ? v : null; } catch(e){ return null; } }
+(function(){
+  var T=window.BWLK_TERMINE; if(!T || !T.appTexte || T.appTexte.kcHuelle) return;
+  var orig=T.appTexte;
+  T.appTexte=function(f){
+    var erg=orig(f), tab=T.tabelle && T.tabelle[f]; if(!erg) return erg;
+    if(erg.klausurIso) return erg;
+    var eig=eigenTermin(f), jetzt=new Date();
+    var fensterVorbei = erg.phase==="zwischen" && tab && tab.fenster && tab.fenster.bis && new Date(tab.fenster.bis+"T23:59")<jetzt;
+    var letzter = tab && tab.termine && tab.termine.length ? new Date(tab.termine[tab.termine.length-1].iso) : null;
+    var langeHer = erg.phase==="ohne-termin" && letzter && (jetzt-letzter) > 30*864e5;
+    if(eig){
+      var t=eig.split("-");
+      var uhr=eigenZeit(f);
+      erg.phase="eigen"; erg.eigen=true; erg.klausurTag=eig; erg.klausurIso=eig+"T"+uhr;
+      erg.zaehlerLabel="bis zu deiner Klausur";
+      erg.hubSub="Deine Klausur am "+t[2]+"."+t[1]+"."+t[0]+" um "+uhr+" Uhr (selbst eingetragen).";
+      erg.planZusatz=""; erg.hatteTermin=true;
+    } else if(fensterVorbei || langeHer){
+      erg.phase="offen"; erg.offen=true; erg.zaehlerLabel="Termin folgt";
+      erg.hubSub="Der offizielle Klausurtermin steht noch nicht fest. Der komplette Kurs steht dir offen.";   /* Simon 20.12.: „steht nicht fest“ + „eintragen“ widersprach sich */
+      erg.planZusatz="Trag deinen Klausurtermin ein, dann rechnet der Lernplan rückwärts."; erg.hatteTermin=true;
+    }
+    return erg;
+  };
+  T.appTexte.kcHuelle=true;
+})();
+function terminNeu(){ ZT = (window.BWLK_TERMINE && window.BWLK_TERMINE.appTexte) ? window.BWLK_TERMINE.appTexte(F) : null; }
+function terminBlatt(){
+  var heute=new Date(), min=heute.getFullYear()+"-"+String(heute.getMonth()+1).padStart(2,"0")+"-"+String(heute.getDate()).padStart(2,"0"), eig=eigenTermin(F);
+  blatt("Dein Klausurtermin", '<p style="line-height:1.55;margin-bottom:14px">Wann schreibst du '+esc(P.kuerzel)+'? Der Lernplan rechnet dann rückwärts bis zu diesem Tag. Der Termin bleibt auf diesem Gerät.</p>'+
+    '<label class="cap leise" for="terminEin" style="display:block;margin-bottom:6px">Datum der Klausur</label>'+
+    '<input class="sa-zahl" type="date" id="terminEin" min="'+min+'" value="'+(eig||"")+'" style="margin-bottom:12px">'+
+    '<label class="cap leise" for="terminZeit" style="display:block;margin-bottom:6px">Beginn der Klausur</label>'+
+    '<input class="sa-zahl" type="time" id="terminZeit" value="'+eigenZeit(F)+'" style="margin-bottom:12px">'+
+    '<p class="leise" id="terminFehler" role="alert" style="font-size:13.5px;min-height:18px;margin-bottom:8px"></p>'+
+    '<button class="pill haupt" id="terminOk">Termin speichern</button>'+
+    (eig?'<button class="pill neben" id="terminWeg" style="margin-top:10px">Termin entfernen</button>':''));
+  $("terminOk").onclick=function(){ var v=$("terminEin").value;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(v)){ $("terminFehler").textContent="Bitte wähl ein Datum aus."; return; }
+    var uz=$("terminZeit").value; if(!/^\d{2}:\d{2}$/.test(uz)) uz="09:00";
+    if(new Date(v+"T"+uz)<new Date()){ $("terminFehler").textContent="Der Termin liegt in der Vergangenheit. Bitte wähl einen künftigen Zeitpunkt."; return; }
+    try { localStorage.setItem("kc-termin-"+F, v); localStorage.setItem("kc-termin-zeit-"+F, uz); } catch(e){}
+    terminGesetzt(); };
+  var w=$("terminWeg"); if(w) w.onclick=function(){ try { localStorage.removeItem("kc-termin-"+F); localStorage.removeItem("kc-termin-zeit-"+F); } catch(e){} terminGesetzt(); };
+}
+function terminGesetzt(){
+  blattZu(); terminNeu();
+  if(werkzeugeGeladen.plan){ var alt=$("screen-plan"); if(alt) alt.remove(); werkzeugeGeladen.plan=false; }
+  if(AKTIV==="werkzeug") werkzeugOeffnen("plan"); else neuZeichnen();
+}
 var KATALOG = window.KC_KATALOG || {};   /* Name, Zeichen, Kapitelzahl je Fach (von bauen.py) */
 var QP = {}; try { QP = Object.fromEntries(new URLSearchParams(location.search)); } catch(e){}
 /* Umstieg nach dem Firestarter-Muster (BAUPLAN_STUFE2.md, Firestarter-Vergleich): Die neue App läuft auf denselben
@@ -30,6 +101,10 @@ var I = {
   plus:'<path d="M12 5 V19 M5 12 H19"/>', mail:'<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3.5 6.5 L12 13 L20.5 6.5"/>',
   blase:'<path d="M4 18.5 L5.4 14.6 A8 8 0 1 1 9 18 Z"/>', beleg:'<path d="M6 3 H18 V21 L15 19 L12 21 L9 19 L6 21 Z M9 8 H15 M9 12 H15"/>',
   senden:'<path d="M5 12 H19 M13 6 L19 12 L13 18"/>', buch:'<path d="M5 4 H17 A2 2 0 0 1 19 6 V20 H7 A2 2 0 0 1 5 18 Z M5 18 A2 2 0 0 1 7 16 H19"/>',
+  play:'<path d="M8 5.5 V18.5 L19 12 Z" fill="currentColor"/>', pause:'<path d="M7.5 5 V19 M16.5 5 V19" stroke-width="3.4"/>',
+  teilen:'<path d="M12 3 V15 M8 7 L12 3 L16 7"/><path d="M5 12 V20 H19 V12"/>', laut:'<path d="M4 9 V15 H8 L13 19 V5 L8 9 Z"/><path d="M16.5 8.5 A5 5 0 0 1 16.5 15.5"/>',
+  zur15:'<path d="M4 12 A8 8 0 1 0 6.4 6.3"/><path d="M4 3.5 V8 H8.5"/>', vor15:'<path d="M20 12 A8 8 0 1 1 17.6 6.3"/><path d="M20 3.5 V8 H15.5"/>',
+  kalender:'<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10 H20.5 M8 3 V7 M16 3 V7"/>',
   uhr:'<circle cx="12" cy="12" r="9"/><path d="M12 7 V12 L15.5 14"/>', recht:'<path d="M12 3 L20 7 V12 C20 16.5 16.5 20 12 21 C7.5 20 4 16.5 4 12 V7 Z"/>',
   druck:'<path d="M7 9 V3 H17 V9 M7 17 H5 A2 2 0 0 1 3 15 V11 A2 2 0 0 1 5 9 H19 A2 2 0 0 1 21 11 V15 A2 2 0 0 1 19 17 H17 M7 14 H17 V21 H7 Z"/>'
 };
@@ -69,7 +144,7 @@ function appSichern(){ Speicher.schreiben("app-v1", APP); }
    geprüft für alle sechs Fächer am 18.12.2026). Die neue App ergänzt nur schritt und verlauf; alle übrigen Felder der
    alten App (Kaufstand-Spiegel, Einstellungen) bleiben unangetastet. So braucht weder der Umstieg noch der Rückweg
    eine Datenübernahme. */
-var LERNFELDER = ["done","weak","quiz","schritt","verlauf"];
+var LERNFELDER = ["done","weak","quiz","schritt","verlauf","stufe","weakZeit"];
 function lernSchluessel(f){ return "bwlk-"+f+"-v1"; }
 function lernLesen(f){
   var st = null;
@@ -128,7 +203,9 @@ var P = null, F = null, ST = null, KEY = null;
 var CACHE = {};
 function fachLaden(f){
   if(CACHE[f]) return Promise.resolve(CACHE[f]);
-  return fetch("inhalt/"+f+".json", {cache:"no-cache"}).then(function(r){ if(!r.ok) throw new Error("Fachpaket "+f+" fehlt ("+r.status+")"); return r.json(); })
+  var vorab = window.KC_VORAB && window.KC_VORAB.f===f ? window.KC_VORAB.p : null; window.KC_VORAB = null;   /* nur einmal benutzen */
+  var laden = function(){ return fetch("inhalt/"+f+".json", {cache:"no-cache"}).then(function(r){ if(!r.ok) throw new Error("Fachpaket "+f+" fehlt ("+r.status+")"); return r.json(); }); };
+  return (vorab ? vorab.then(function(p){ return p || laden(); }) : laden())
     .then(function(p){ if(p.schema!==1) throw new Error("Fachpaket "+f+": unbekanntes Schema"); CACHE[f]=p; return p; });
 }
 function fachAktivieren(f){
@@ -137,7 +214,7 @@ function fachAktivieren(f){
   return fachLaden(f).finally(function(){ sperren(false); }).then(function(p){
     P=p; F=f; KEY=lernSchluessel(f);
     ST = lernLesen(f);
-    ST.done=ST.done||{}; ST.weak=ST.weak||{}; ST.quiz=ST.quiz||{}; ST.schritt=ST.schritt||{}; ST.verlauf=ST.verlauf||[];
+    ST.done=ST.done||{}; ST.weak=ST.weak||{}; ST.quiz=ST.quiz||{}; ST.schritt=ST.schritt||{}; ST.verlauf=ST.verlauf||[]; ST.stufe=ST.stufe||{}; ST.weakZeit=ST.weakZeit||{};
     APP.aktuell=f; appSichern();
     $("fachcss").textContent = p.css;
     var v=$("vorlagen"); v.innerHTML="";
@@ -147,7 +224,7 @@ function fachAktivieren(f){
     Object.keys(p.quiz).forEach(function(n){ var s=document.createElement("script"); s.type="application/json"; s.id="qbank-"+n; s.textContent=JSON.stringify(p.quiz[n]); v.appendChild(s); });
     $("wzInhalt").innerHTML = "";
     werkzeugeGeladen = {};
-    ZT = (window.BWLK_TERMINE && window.BWLK_TERMINE.appTexte) ? window.BWLK_TERMINE.appTexte(f) : null;
+    terminNeu();
     BAUSTEINE = window.KC_BAUSTEINE && KC_BAUSTEINE[f] ? KC_BAUSTEINE[f]($, fmtPct) : {};
     ahaDone = {};
     lernAbgleich();
@@ -163,14 +240,14 @@ function lernAbgleich(){
   var f = F;
   KONTO.fortschrittAbgleich(f, ST).then(function(neu){
     if(!neu || F!==f) return;
-    var vorher = JSON.stringify([ST.done, ST.weak, ST.quiz]);
+    var vorher = JSON.stringify([ST.done, ST.weak, ST.quiz, ST.schritt, ST.stufe]);
     /* Nicht ersetzen, sondern erneut mischen: Was während der Anfrage auf dem Gerät dazukam (z. B. ein eben beendeter
        Selbsttest), bleibt erhalten und geht mit dem nächsten Abgleich ins Konto (Fehlertest P4, 18.12.2026). */
     var m = KONTO.lernMischen(neu, ST);
-    ["done","weak","quiz"].forEach(function(k){ ST[k] = m[k] || {}; });
+    ["done","weak","quiz","weakZeit","schritt","stufe"].forEach(function(k){ ST[k] = m[k] || {}; }); ST.verlauf = m.verlauf || [];
     if(m.zurueckgesetzt) ST.zurueckgesetzt = m.zurueckgesetzt;   /* Gerät kennt jetzt die letzte Löschung im Konto */
     lernSchreiben();
-    if(JSON.stringify([ST.done, ST.weak, ST.quiz])!==vorher && AKTIV && AKTIV!=="lektion") neuZeichnen();
+    if(JSON.stringify([ST.done, ST.weak, ST.quiz, ST.schritt, ST.stufe])!==vorher && AKTIV && AKTIV!=="lektion") neuZeichnen();
   }).catch(function(e){ console.warn("KC: Lernstand nicht abgeglichen", e); });
 }
 function heute(){ var d=new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
@@ -187,6 +264,70 @@ function unlocked(n){ return hasKomplett() || P.gratis.indexOf(n)>=0 || KONTO.ha
 function activeN(){ for(var i=0;i<P.kapitel.length;i++){ var n=P.kapitel[i].n; if(unlocked(n) && !ST.done[n]) return n; } return null; }
 function doneCount(){ var c=0; P.kapitel.forEach(function(k){ if(ST.done[k.n]) c++; }); return c; }
 function stepsOf(n){ return (P.schritte[n]||[]).length || 1; }
+/* Runde 4 P1 C (Simon 19.12.2026): Klausurbereitschaft = 60 % Lernstand (Schritte) + 40 % Trefferquote im Selbsttest.
+   Ohne Selbsttest-Antworten zählt nur der Lernstand. Erklärung im Blatt „So rechnen wir“. */
+function bereitschaft(){ var sc=0, sn=0; Object.keys(ST.quiz).forEach(function(n){ sc+=ST.quiz[n].c; sn+=ST.quiz[n].n; });
+  var f=fortschritt(); return Math.round(100*(sn ? .6*f+.4*(sc/sn) : f)); }
+function restMin(n){ var k=P.plan && P.plan.kapitel ? P.plan.kapitel.filter(function(x){ return x.n===n; })[0] : null; if(!k) return null;
+  var S=stepsOf(n), cur=Math.max(0,(ST.schritt[n]||1)-1); return Math.max(5, Math.round(k.min*(1-cur/S)/5)*5); }
+/* ================= Hörbuch (Runde 4 P2 A + B als Schalter, Simon 19.12.2026) =================
+   Je Kapitel ein eigenes Hörskript (keine vorgelesene Lektion). Daten: window.KC_HOER[fach][kapitel] = {src, min, saetze:[[sekunde,"Satz"],…]}.
+   Gibt es für ein Kapitel keinen Ton, erscheint kein Anhören-Knopf. ?hoerprobe=1 zeigt die Oberfläche ohne Ton (nur Testbühne). */
+var HOER_PROBE = QP.hoerprobe==="1";
+function hoerDa(n){ var d=(window.KC_HOER||{})[F]; d=d&&d[n]; if(d) return d; return HOER_PROBE ? {min:12, src:null, saetze:[]} : null; }
+var HP = {n:null, d:null, tempo:1, schlaf:0, schlafT:null, weiter:true, mitlesen:false, offen:false};
+function hoerZeit(t){ t=Math.max(0,Math.round(t||0)); return Math.floor(t/60)+":"+String(t%60).padStart(2,"0"); }
+function hoerAudio(){ var a=$("hoerAudio"); if(!a){ a=document.createElement("audio"); a.id="hoerAudio"; a.preload="metadata"; document.body.appendChild(a);
+  a.addEventListener("timeupdate", hoerFortschritt); a.addEventListener("play", hoerKnopf); a.addEventListener("pause", hoerKnopf);
+  a.addEventListener("ended", function(){ if(HP.weiter){ var nx=P.kapitel.filter(function(k){ return k.n>HP.n && unlocked(k.n) && hoerDa(k.n) && hoerDa(k.n).src; })[0]; if(nx){ hoerStart(nx.n); return; } } hoerKnopf(); }); }
+  return a; }
+function hoerStart(n){
+  var d=hoerDa(n); if(!d) return; HP.n=n; HP.d=d; var a=hoerAudio();
+  if(d.src){ if(a.getAttribute("src")!==d.src) a.src=d.src; a.playbackRate=HP.tempo; a.play().catch(function(){}); }
+  hoerVoll(true);
+}
+function hoerVoll(an){
+  HP.offen=an; var v=$("hoerVoll");
+  if(!v){ v=document.createElement("div"); v.id="hoerVoll"; v.setAttribute("role","dialog"); v.setAttribute("aria-label","Kapitel anhören"); document.body.appendChild(v); }
+  if(!an){ v.classList.remove("an"); hoerMini(); return; }
+  var k=lesson(HP.n), d=HP.d, a=hoerAudio(), dauer=d.src&&a.duration ? a.duration : d.min*60;
+  v.innerHTML='<div class="hv-kopf"><button class="rund" id="hvZu" aria-label="Spieler verkleinern">'+ic("runter",22,2.2)+'</button><span class="cap leise">Kapitel zum Hören</span><span style="width:44px"></span></div>'+
+    '<div class="hv-cover">'+kugel(F,150)+'</div><p class="cap" style="color:var(--akz);text-align:center">'+esc(P.name)+' · Kapitel '+HP.n+'</p><h2 class="hv-titel">'+k.t+'</h2>'+
+    (HP.mitlesen ? '<div class="hv-text" id="hvText">'+((d.saetze||[]).length ? d.saetze.map(function(x,i){ return '<span data-s="'+i+'">'+esc(x[1])+'</span> '; }).join("") : '<span class="leise">Mitlesen erscheint, sobald der Hörtext da ist.</span>')+'</div>' : '')+
+    '<div class="hv-zeit"><input type="range" id="hvPos" min="0" max="'+Math.round(dauer)+'" value="'+Math.round(a.currentTime||0)+'" aria-label="Position"'+(d.src?"":" disabled")+'><span id="hvIst">'+hoerZeit(a.currentTime)+'</span><span id="hvRest">-'+hoerZeit(dauer-(a.currentTime||0))+'</span></div>'+
+    '<div class="hv-knoepfe"><button class="rund" id="hvZur" aria-label="15 Sekunden zurück"'+(d.src?"":" disabled")+'>'+ic("zur15",26,1.9)+'</button><button class="hv-play" id="hvPlay" aria-label="Abspielen"'+(d.src?"":" disabled")+'>'+ic(a.paused?"play":"pause",30,2)+'</button><button class="rund" id="hvVor" aria-label="15 Sekunden vor"'+(d.src?"":" disabled")+'>'+ic("vor15",26,1.9)+'</button></div>'+
+    (d.src?'':'<p class="leise" style="text-align:center;font-size:13px;margin:-4px 0 14px">Probe der Oberfläche: Der Ton kommt nach der Freigabe der Stimme.</p>')+
+    '<div class="hv-chips"><button id="hvTempo">'+String(HP.tempo).replace(".",",")+(String(HP.tempo).indexOf(".")<0?",0":"")+'×</button><button id="hvSchlaf" class="'+(HP.schlaf?"an":"")+'">'+(HP.schlaf?"Schlaf-Timer "+HP.schlaf+" Min":"Schlaf-Timer")+'</button><button id="hvWeiter" class="'+(HP.weiter?"an":"")+'">Automatisch weiter</button></div>'+
+    '<div class="hv-modus" role="group" aria-label="Darstellung"><button id="hvNur" class="'+(HP.mitlesen?"":"an")+'" aria-pressed="'+!HP.mitlesen+'">Nur hören</button><button id="hvMit" class="'+(HP.mitlesen?"an":"")+'" aria-pressed="'+HP.mitlesen+'">Mitlesen</button></div>';
+  v.classList.add("an"); var mi=$("hoerMini"); if(mi) mi.classList.remove("an");
+  $("hvZu").onclick=function(){ hoerVoll(false); };
+  $("hvPlay").onclick=function(){ if(a.paused) a.play().catch(function(){}); else a.pause(); };
+  $("hvZur").onclick=function(){ a.currentTime=Math.max(0,a.currentTime-15); };
+  $("hvVor").onclick=function(){ a.currentTime=Math.min(a.duration||0,a.currentTime+15); };
+  $("hvPos").oninput=function(){ a.currentTime=+this.value; };
+  $("hvTempo").onclick=function(){ var t=[1,1.25,1.5,0.75]; HP.tempo=t[(t.indexOf(HP.tempo)+1)%t.length]; a.playbackRate=HP.tempo; hoerVoll(true); };
+  $("hvSchlaf").onclick=function(){ var t=[0,15,30,45]; HP.schlaf=t[(t.indexOf(HP.schlaf)+1)%t.length]; clearTimeout(HP.schlafT); if(HP.schlaf) HP.schlafT=setTimeout(function(){ a.pause(); HP.schlaf=0; if(HP.offen) hoerVoll(true); }, HP.schlaf*60000); hoerVoll(true); };
+  $("hvWeiter").onclick=function(){ HP.weiter=!HP.weiter; hoerVoll(true); };
+  $("hvNur").onclick=function(){ HP.mitlesen=false; hoerVoll(true); };
+  $("hvMit").onclick=function(){ HP.mitlesen=true; hoerVoll(true); };
+}
+function hoerMini(){
+  if(HP.n===null) return; var m=$("hoerMini"), a=hoerAudio();
+  if(!m){ m=document.createElement("div"); m.id="hoerMini"; document.body.appendChild(m); }
+  m.innerHTML='<button class="hm-auf" id="hmAuf"><span class="hm-cv">'+kugel(F,32)+'</span><span class="hm-tx"><b>Kapitel '+HP.n+' zum Hören</b><span>'+esc(txt(lesson(HP.n).t))+' · '+hoerZeit(a.currentTime)+' von '+hoerZeit(HP.d.src&&a.duration?a.duration:HP.d.min*60)+'</span></span></button>'+
+    '<button class="hm-pp" id="hmPP" aria-label="'+(a.paused?"Abspielen":"Anhalten")+'"'+(HP.d.src?"":" disabled")+'>'+ic(a.paused?"play":"pause",20,2)+'</button><span class="hm-bar"><i style="width:'+(a.duration?100*a.currentTime/a.duration:0)+'%"></i></span>';
+  m.classList.add("an"); document.body.setAttribute("data-hoer","");
+  $("hmAuf").onclick=function(){ hoerVoll(true); };
+  $("hmPP").onclick=function(){ if(a.paused) a.play().catch(function(){}); else a.pause(); };
+}
+function hoerKnopf(){ if(HP.offen) hoerVoll(true); else hoerMini(); }
+function hoerFortschritt(){ var a=hoerAudio();
+  if(HP.offen){ var p=$("hvPos"); if(p){ p.value=Math.round(a.currentTime); $("hvIst").textContent=hoerZeit(a.currentTime); $("hvRest").textContent="-"+hoerZeit((a.duration||0)-a.currentTime); }
+    if(HP.mitlesen && HP.d.saetze){ var i=-1; HP.d.saetze.forEach(function(x,j){ if(x[0]<=a.currentTime) i=j; });
+      document.querySelectorAll("#hvText [data-s]").forEach(function(sp){ var j=+sp.dataset.s; sp.className = j===i ? "jetzt" : j<i ? "war" : ""; }); } }
+  else { var b=document.querySelector("#hoerMini .hm-bar i"); if(b && a.duration) b.style.width=(100*a.currentTime/a.duration)+"%";
+    var z=document.querySelector("#hoerMini .hm-tx span"); if(z && HP.n!==null) z.textContent=txt(lesson(HP.n).t)+" · "+hoerZeit(a.currentTime)+" von "+hoerZeit(a.duration||HP.d.min*60); }
+}
 function fortschritt(){ var tot=0, ist=0; P.kapitel.forEach(function(k){ var s=stepsOf(k.n); tot+=s; ist+= ST.done[k.n] ? s : Math.max(0,(ST.schritt[k.n]||1)-1); }); return tot ? ist/tot : 0; }
 function zugangText(f, p){
   p=p||P; f=f||F;
@@ -199,26 +340,40 @@ var LEISTE = [["start","Start","start"],["pfad","Lernpfad","pfad"],["klausur","K
 var AKTIV = null;
 /* Verlauf wie Firestarter (history.pushState, Simon 19.12.2026): Zurückwischen zeigt den vorigen Bildschirm.
    Einstieg und erste Fächerwahl zählen nicht, damit man nach der Anmeldung nicht dorthin zurückwischt. */
-var VERLAUF=[];
+var VERLAUF=[], POS=-1;   /* POS = Stelle im Verlauf; Einträge hinter POS bleiben für „Vorwärts“ erhalten (Codex R5) */
 function verlaufMerken(name, opt){
-  if(name==="einstieg" || (name==="faecher" && !APP.eingerichtet)){ VERLAUF=[]; return; }
-  var o = opt ? {teil:opt.teil, art:opt.art, w:opt.w} : null, oben=VERLAUF[VERLAUF.length-1];
+  if(name==="einstieg" || (name==="faecher" && !APP.eingerichtet)){ VERLAUF=[]; POS=-1; return; }
+  var o = opt ? {teil:opt.teil, art:opt.art, w:opt.w} : null, oben=VERLAUF[POS];
   if(oben && oben.n===name) { oben.o=o; return; }
-  VERLAUF.push({n:name, o:o});
-  try { if(VERLAUF.length===1) history.replaceState({kc:name}, ""); else history.pushState({kc:name}, ""); } catch(e){}
+  if(oben) oben.y = window.scrollY || 0;   /* Bewertung C7 R4: Scrollstelle des verlassenen Bildschirms merken */
+  VERLAUF = VERLAUF.slice(0, POS+1); VERLAUF.push({n:name, o:o}); POS = VERLAUF.length-1;
+  try { if(POS===0) history.replaceState({kc:name, i:0}, ""); else history.pushState({kc:name, i:POS}, ""); } catch(e){}
 }
-function zurueck(ersatz){ if(VERLAUF.length>1){ try { history.back(); return; } catch(e){} } zeige(ersatz); }
-window.addEventListener("popstate", function(){
-  if(LAEDT || VERLAUF.length<2) return;
-  VERLAUF.pop(); var z=VERLAUF[VERLAUF.length-1]; blattZu && blattZu();
-  zeige(z.n, Object.assign({ausVerlauf:true}, z.o||{}));
+function zurueck(ersatz){ if(POS>0){ try { history.back(); return; } catch(e){} } zeige(ersatz); }
+try { history.scrollRestoration = "manual"; } catch(e){}
+window.addEventListener("popstate", function(e){
+  /* Ziel aus dem Eintrag selbst (i), damit Zurück und Vorwärts beide stimmen (Codex R5: Vorwärts verkürzte den Verlauf) */
+  var i = e.state && typeof e.state.i==="number" ? e.state.i : -1;
+  if(LAEDT || !VERLAUF[i] || i===POS) return;
+  if(VERLAUF[POS]) VERLAUF[POS].y = window.scrollY || 0;
+  POS = i; var z=VERLAUF[POS]; blattZu && blattZu();
+  zeige(z.n, Object.assign({ausVerlauf:true, keinScroll:true}, z.o||{}));
+  var y=z.y||0; window.scrollTo(0,y); requestAnimationFrame(function(){ window.scrollTo(0,y); });   /* Bewertung C7 R4: dort weiter, wo man war */
 });
+/* Gemeinsamer Unterseitenrahmen (Bewertung C10 R4): Kopf mit Rückweg und Titel überall gleich gebaut.
+   Der Rückweg führt immer über den Verlauf und heißt so wie der Bildschirm, zu dem er tatsächlich zurückführt. */
+var BILDSCHIRM_NAME = {start:"Start", pfad:"Lernpfad", klausur:"Klausur", wdh:"Wiederholen", profil:"Profil", hilfe:"Hilfe", konto:"Konto", recht:"Rechtliches"};
+function rueckZiel(ersatz){ var v=VERLAUF[POS-1]; return v && BILDSCHIRM_NAME[v.n] ? v.n : ersatz; }
+function unterKopf(id, ersatz, titel, rechts){
+  return '<div class="uk"><button class="zurueck" id="'+id+'">'+ic("zurueck",18,2.2)+' '+BILDSCHIRM_NAME[rueckZiel(ersatz)]+'</button>'+(titel?'<h1>'+titel+'</h1>':'')+(rechts||'')+'</div>';
+}
+function unterBinden(id, ersatz){ var b=$(id); if(b) b.onclick=function(){ zurueck(ersatz); }; }
 /* Vom Homescreen geöffnet (eigenständig) gibt iOS keine Zurückwisch-Geste: dann übernimmt diese hier, vom linken Rand aus */
 (function(){
   var eigen = (navigator.standalone===true) || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
   if(!eigen) return;
   var sx=0, sy=0, zug=false, el=null;
-  document.addEventListener("touchstart", function(e){ if(VERLAUF.length<2 || LAEDT) return; var t=e.touches[0]; if(t.clientX>24) return;
+  document.addEventListener("touchstart", function(e){ if(POS<1 || LAEDT) return; var t=e.touches[0]; if(t.clientX>24) return;
     sx=t.clientX; sy=t.clientY; zug=true; el=document.querySelector(".screen.an"); }, {passive:true});
   document.addEventListener("touchmove", function(e){ if(!zug || !el) return; var t=e.touches[0], dx=t.clientX-sx, dy=t.clientY-sy;
     if(dx<12 && Math.abs(dy)>Math.abs(dx)){ zug=false; el.style.transform=""; return; }
@@ -228,15 +383,19 @@ window.addEventListener("popstate", function(){
     else { x.style.transition="transform .2s ease-out"; x.style.transform=""; } }
   document.addEventListener("touchend", ende, {passive:true}); document.addEventListener("touchcancel", ende, {passive:true});
 })();
+/* Richtung des Wechsels (Bewertung B6): tiefer hinein = von rechts, zurück = von links, zwischen Tabs nur Einblenden */
+var TIEFE = {lektion:1, werkzeug:1, konto:1, hilfe:1, recht:1, faecher:1};
 function zeige(name, opt){
   if(LAEDT) return;   /* kein Bildschirmwechsel mitten im Fachwechsel (auch nicht per Tastatur) */
+  var ziel=$("s-"+name), dt=(TIEFE[name]||0)-(TIEFE[AKTIV]||0);
+  if(ziel){ if(AKTIV && AKTIV!==name && dt) ziel.setAttribute("data-richtung", dt>0?"vor":"zurueck"); else ziel.removeAttribute("data-richtung"); }
   if(!(opt && opt.ausVerlauf)){ if(name==="faecher" && AKTIV!=="faecher") EB_HER=AKTIV; verlaufMerken(name, opt); }
   document.querySelectorAll(".screen").forEach(function(s){ s.classList.toggle("an", s.id==="s-"+name); });
   document.body.setAttribute("data-screen", name);
   if(name==="einstieg") welteSkalieren();   /* erst jetzt ist die Höhe der unteren Gruppe messbar */
   var mitLeiste = ["start","pfad","klausur","wdh","profil"].indexOf(name)>=0;
   if(mitLeiste) document.body.removeAttribute("data-ohne-leiste"); else document.body.setAttribute("data-ohne-leiste","");
-  var tab = {werkzeug:"klausur", recht:"profil", hilfe:"profil"}[name] || name;
+  var tab = {werkzeug:"klausur", recht:"profil", hilfe:"profil", konto:"profil"}[name] || name;
   document.querySelectorAll(".tab").forEach(function(t){ var an=t.dataset.tab===tab; t.classList.toggle("an", an); if(an) t.setAttribute("aria-current","page"); else t.removeAttribute("aria-current"); });
   $("lfuss").classList.toggle("versteckt", name!=="lektion");
   $("hcEingabe").classList.toggle("versteckt", name!=="hilfe");
@@ -245,6 +404,12 @@ function zeige(name, opt){
   var r = RENDER[name]; if(r) r(opt||{});
   if(!(opt && opt.keinScroll)) window.scrollTo(0,0);
   var h = document.querySelector("#s-"+name+" h1, #s-"+name+" h2"); if(h && name!=="lektion"){ h.setAttribute("tabindex","-1"); }
+  /* Bewertung D8 R4 (Fokus): War der Fokus auf dem Knopf, der den Wechsel ausgelöst hat, springt er auf die neue Überschrift statt ins Leere */
+  /* Ein Tab der Leiste bleibt sichtbar und behält den Fokus; ein Knopf, der mit dem alten Bildschirm verschwindet, gibt ihn an die
+     Überschrift weiter oder, wo es keine gibt (Start, Profil), an den Bildschirm selbst. */
+  var fa=document.activeElement;
+  if(fa && fa!==document.body && !(ziel && ziel.contains(fa)) && !$("blatt").contains(fa) && fa.offsetParent===null){
+    var fz = (h && name!=="lektion") ? h : ziel; if(fz){ if(!fz.hasAttribute("tabindex")) fz.setAttribute("tabindex","-1"); fz.focus({preventScroll:true}); } }
 }
 function neuZeichnen(){ if(AKTIV && RENDER[AKTIV] && AKTIV!=="lektion") RENDER[AKTIV]({keinScroll:true}); else einstiegMarke(); }
 function leisteBauen(){
@@ -294,13 +459,25 @@ function welteSkalieren(){ var w=$("welt"); if(!w) return;
 window.addEventListener("resize", welteSkalieren);
 
 /* ================= Blätter ================= */
+var BLATT_VON = null;
 function blatt(titel, html, rechts){
+  if(!$("blatt").classList.contains("an")) BLATT_VON = document.activeElement;
   $("blattInhalt").innerHTML = '<div class="griff"></div><div class="bk"><h2>'+titel+'</h2><button type="button" id="blattZu">'+(rechts||"Schließen")+'</button></div>'+html;
   $("blattHg").classList.add("an"); $("blatt").classList.add("an");
   $("blattZu").onclick = blattZu; $("blattZu").focus();
 }
-function blattZu(){ $("blattHg").classList.remove("an"); $("blatt").classList.remove("an"); }
-document.addEventListener("keydown", function(e){ if(e.key==="Escape") blattZu(); });
+function blattZu(){ var war=$("blatt").classList.contains("an"); $("blattHg").classList.remove("an"); $("blatt").classList.remove("an");
+  if(war && BLATT_VON && document.contains(BLATT_VON) && BLATT_VON.focus) BLATT_VON.focus({preventScroll:true}); BLATT_VON=null; }
+/* Fokus bleibt im offenen Blatt (Bewertung C7): Tab am Ende springt an den Anfang und umgekehrt */
+document.addEventListener("keydown", function(e){
+  if(e.key==="Escape") return blattZu();
+  if(e.key!=="Tab" || !$("blatt").classList.contains("an")) return;
+  var f=Array.prototype.filter.call($("blatt").querySelectorAll('button,a[href],input,select,textarea,[tabindex]:not([tabindex="-1"])'), function(x){ return !x.disabled && x.offsetParent!==null; });
+  if(!f.length) return; var a=f[0], z=f[f.length-1];
+  if(e.shiftKey && document.activeElement===a){ e.preventDefault(); z.focus(); }
+  else if(!e.shiftKey && document.activeElement===z){ e.preventDefault(); a.focus(); }
+  else if(!$("blatt").contains(document.activeElement)){ e.preventDefault(); a.focus(); }
+});
 
 function stufe2(was){   /* Apple, Google, Rechnungen: kommen in einer späteren Ausbaustufe (D2) */
   var mail = /Apple|Google/.test(was) && !KONTO.ausfall;
@@ -445,10 +622,10 @@ function kaufBlatt(kontext){
     h+='<p style="font-size:15px;line-height:1.5">Du hast das Komplettpaket. Alle Kapitel sind frei.</p>';
   } else {
     var link=kauf("paket"), eigene=P.kapitel.filter(function(k){ return KONTO.hat(F+"-kap-"+k.n); }).length;
-    h+=kaufZeile(esc(p.kuerzel)+' Komplettpaket', '49,90 €', 'Alle '+p.kapitel.length+' Kapitel in der App · WORKBOOK mit allen Handouts per E-Mail · Live Q&amp;A gratis dazu', link, 'Komplettpaket freischalten')+
-       kaufZeile('Kapitel-Bundle', '8,90 €', 'Lektion + Handout-PDF für ein Kapitel. Dein Kapitel wählst du beim Bezahlen.', kauf("bundle"), 'Kapitel wählen und freischalten');
+    h+=kaufZeile(esc(p.kuerzel)+' Komplettpaket', PREIS.paket, 'Alle '+p.kapitel.length+' Kapitel in der App · WORKBOOK mit allen Handouts per E-Mail · Live Q&amp;A gratis dazu', link, 'Komplettpaket freischalten')+
+       kaufZeile('Kapitel-Bundle', PREIS.bundle, 'Lektion + Handout-PDF für ein Kapitel. Dein Kapitel wählst du beim Bezahlen.', kauf("bundle"), 'Kapitel wählen und freischalten');
     if(KONTO.hat(F+"-qa")) h+='<p class="leise" style="font-size:13.5px;line-height:1.5;margin:4px 0 10px"><b style="color:var(--ink)">Live Q&amp;A freigeschaltet.</b> Den Termin stimmen wir in der WhatsApp-Gruppe ab, den Link bekommst du per E-Mail.</p>';
-    else if(eigene>0) h+=kaufZeile('Live Q&amp;A (online)', '10,00 €', '120 Minuten vor der Klausur. Du schickst deine schwierigsten Aufgaben vorab ein.', kauf("qa"), 'Live Q&amp;A freischalten');
+    else if(eigene>0) h+=kaufZeile('Live Q&amp;A (online)', PREIS.qa, '120 Minuten vor der Klausur. Du schickst deine schwierigsten Aufgaben vorab ein.', kauf("qa"), 'Live Q&amp;A freischalten');
     if(!link) h+='<p class="leise" style="font-size:13px;line-height:1.5">'+(KONTO.texte?KONTO.texte.kauf:'Kaufen ist hier gerade nicht möglich. Schreib uns über Hilfe und Kontakt.')+'</p>';
     else if(!KONTO.angemeldet()) h+='<p class="leise" style="font-size:13px;line-height:1.5"><button type="button" class="textknopf" id="kaufAnm">Melde dich vorher an</button>, dann landet der Kauf direkt in deinem Konto. Ohne Anmeldung kommen deine Zugangsdaten per E-Mail.</p>';
   }
@@ -537,34 +714,43 @@ RENDER.start = function(){
     var unter = ZT && ZT.hubSub ? ZT.hubSub.split(/(?<=\.)\s/)[0] : "Termin folgt.";
     satz = (rest===0 ? 'Alle <em>'+tot+' Kapitel</em><br><span>geschafft.</span>' : dc===0 ? (an!==null && ST.schritt[an] ? 'Mitten in<br><em>Kapitel '+an+'.</em>' : '<em>'+tot+' Kapitel.</em><br><span>'+(an!==null?'Fang mit Kapitel '+an+' an.':'Leg los.')+'</span>') : 'Noch <em>'+rest+' Kapitel.</em><br><span>'+dc+' hast du schon.</span>')+
            '';
-    nach = '<p class="leise" style="font-size:14.5px;line-height:1.45;margin:-8px 0 20px">'+esc(unter)+'</p>';
+    nach = '<p class="leise" style="font-size:14.5px;line-height:1.45;margin:-8px 0 20px">'+esc(unter)+(P.plan?' <button class="textknopf" id="terminStart">Eigenen Termin eintragen</button>':'')+'</p>';
   }
   var h = fachKopf('<button class="fachtaste" id="fachTaste" aria-haspopup="dialog">Fach '+ic("runter",15,2.6)+'</button>')+'<h1 class="satz">'+satz+'</h1>'+nach+'<div class="start-raster">';
+  var bp=bereitschaft(), ru=2*Math.PI*24;
+  h += '<button class="k3 bereit" id="bereitZeile"><span class="ring-k"><svg width="58" height="58" aria-hidden="true"><circle cx="29" cy="29" r="24" fill="none" stroke="var(--linie)" stroke-width="6"/><circle cx="29" cy="29" r="24" fill="none" stroke="var(--akz)" stroke-width="6" stroke-linecap="round" stroke-dasharray="'+(ru*bp/100).toFixed(1)+' '+ru.toFixed(1)+'"/></svg><b>'+bp+'&#8239;%</b></span>'+
+       '<span class="t"><b>'+bp+' % klausurbereit</b><span class="leise">'+(ZT && ZT.klausurTag ? "Klausur in "+daysTo(ZT.klausurTag)+" Tagen" : "Klausurtermin offen")+'</span></span><span class="leise">'+ic("weiter",18,2)+'</span></button>';
   if(an!==null){
     var S=stepsOf(an), cur=Math.min(S, ST.schritt[an]||1), segs="";
     for(var i=1;i<=S;i++) segs+='<i class="'+(i<=cur?"an":"")+'"></i>';
-    h += '<button class="weiter" id="weiterKarte"><div class="oben"><span class="cap">Weiter · Kapitel '+an+'</span><span class="zahl"><b>'+cur+'</b><small> / '+S+'</small></span></div>'+
-         '<p class="ti">'+lesson(an).t+'</p><div class="seg">'+segs+'</div><span class="pill">'+(ST.schritt[an]?"Weiter lernen":"Kapitel starten")+' '+ic("pfeil",20,2.2)+'</span></button>';
+    /* Runde 4 P1 C: Fach-Kugel als Titelbild, Restzeit, „Lesen“ plus runder Anhören-Knopf (nur wenn es das Kapitel zum Hören gibt) */
+    var rm=restMin(an), hr=hoerDa(an);
+    h += '<div class="weiter mit-bild" id="weiterKarte" role="button" tabindex="0"><span class="w-bild" aria-hidden="true">'+kugel(F,74)+'</span><div class="oben"><span class="cap">Weiter · Kapitel '+an+'</span></div>'+
+         '<p class="ti">'+lesson(an).t+'</p><p class="w-rest">Kapitel '+an+' von '+tot+(rm?' · noch ca. '+rm+' Min':'')+'</p><div class="seg">'+segs+'</div>'+
+         '<div class="w-knoepfe"><span class="pill">'+(ST.schritt[an]?"Weiter lesen":"Lesen")+' '+ic("pfeil",20,2.2)+'</span>'+(hr?'<button class="w-hoer" id="weiterHoeren" aria-label="Kapitel anhören, '+hr.min+' Minuten">'+ic("play",22,2)+'<small>'+hr.min+' Min</small></button>':'')+'</div></div>';
   } else if(dc<tot){
     var zu=P.kapitel.filter(function(k){ return !unlocked(k.n); })[0];
     h += '<button class="weiter" id="weiterKarte"><div class="oben"><span class="cap">Gratis-Kapitel geschafft</span></div><p class="ti">Weiter mit Kapitel '+zu.n+'</p><span class="pill">Freischalten '+ic("pfeil",20,2.2)+'</span></button>';
   } else {
     h += '<button class="weiter" id="weiterKarte"><div class="oben"><span class="cap">Alle Kapitel geschafft</span></div><p class="ti">Jetzt gezielt wiederholen</p><span class="pill">Zum Wiederholen '+ic("pfeil",20,2.2)+'</span></button>';
   }
-  var q=ST.verlauf.slice(-7), sc=0, sn=0; Object.keys(ST.quiz).forEach(function(n){ sc+=ST.quiz[n].c; sn+=ST.quiz[n].n; });
+  var q=ST.verlauf.slice(-7).map(function(v){ return typeof v==="number" ? v : (v && +v.p) || 0; }), sc=0, sn=0; Object.keys(ST.quiz).forEach(function(n){ sc+=ST.quiz[n].c; sn+=ST.quiz[n].n; });
   var pct = sn ? Math.round(100*sc/sn) : null, mx=100;
   var balken = q.length ? '<div class="balken" aria-hidden="true">'+q.map(function(v,i){ return '<i class="'+(i===q.length-1?"an":"")+'" style="height:'+Math.max(8,v/mx*100)+'%"></i>'; }).join("")+'</div>' : '<p class="leise" style="font-size:12.5px;margin-top:auto;line-height:1.35">nach deinem ersten Selbsttest</p>';
   var s=serie();
   h += '<div class="zwei"><div class="k3"><span class="cap leise">Serie</span><p class="gross"><b>'+s+'</b> <span>'+(s===1?"Tag":"Tage")+'</span></p>'+punkte()+'</div>'+
        '<div class="k3"><span class="cap leise">Richtig</span><p class="gross" style="margin-bottom:2px"><b>'+(pct===null?"–":pct)+'</b><span style="font-size:20px;color:var(--ink)">'+(pct===null?"":" %")+'</span></p>'+(sn?'<span style="font-size:12.5px;font-weight:600;color:var(--richtig)">'+sc+' von '+sn+' Fragen</span>':'')+balken+'</div></div>';
-  var weak=0, wk=0; Object.keys(ST.weak).forEach(function(n){ if(ST.weak[n] && ST.weak[n].length){ weak+=ST.weak[n].length; wk++; } });
+  var weak=wdhKarten().length;   /* nur, was heute fällig ist */
   /* Runde 3 A1 (Simon 19.12.2026): Symbol ohne Fläche, zwei Zeilen, Pfeil wie die Simulator-Karte */
   if(weak) h += '<button class="k3 karte-zeile breit" id="heuteDran" style="padding:16px 18px"><span class="hd-symb">'+ic("wdh",22)+'</span><span class="t"><b style="font-size:15.5px">Heute dran</b><span class="leise" style="display:block;font-size:13px;margin-top:2px">'+weak+(weak===1?" Thema wartet":" Themen warten")+'</span></span><span class="leise">'+ic("pfeil",20)+'</span></button>';
-  if(P.werkzeuge.simulator) h += '<button class="k3 karte-zeile" id="probeKarte" style="padding:16px 18px">'+ic("klausur",22)+'<span class="t"><b style="font-size:15.5px">Klausursimulator</b><span class="leise" style="display:block;font-size:13px;margin-top:2px">Probeklausur · alle Kapitel</span></span><span class="leise">'+ic("pfeil",20)+'</span></button>';
+  if(P.werkzeuge.simulator) h += '<button class="k3 karte-zeile" id="probeKarte" style="padding:16px 18px">'+ic("klausur",22)+'<span class="t"><b style="font-size:15.5px">'+WERKZEUG.simulator[0]+'</b><span class="leise" style="display:block;font-size:13px;margin-top:2px">Probeklausur · alle Kapitel</span></span><span class="leise">'+ic("pfeil",20)+'</span></button>';
   h += waZeile(true)+'</div>';
   $("s-start").innerHTML = '<i class="p-bg a" aria-hidden="true"></i><i class="p-bg b" aria-hidden="true"></i>'+h;
   $("fachTaste").onclick = fachWechselnBlatt;
+  $("bereitZeile").onclick = function(){ blatt("So rechnen wir", '<p style="line-height:1.55">Deine Klausurbereitschaft setzt sich aus zwei Teilen zusammen:</p><ul style="line-height:1.55;padding-left:20px;margin:10px 0"><li><b>60 %</b> zählt, wie viel vom Kurs du schon durchgearbeitet hast.</li><li><b>40 %</b> zählt, wie viele Selbsttest-Fragen du richtig beantwortet hast.</li></ul><p class="leise" style="line-height:1.55">Solange du noch keinen Selbsttest gemacht hast, zählt nur der Lernstand. Die Zahl ist eine Orientierung, keine Notenprognose.</p>'); };
+  var wh=$("weiterHoeren"); if(wh) wh.onclick=function(e){ e.stopPropagation(); hoerStart(an); };
   $("weiterKarte").onclick = function(){ if(an!==null) openLesson(an, {schritt:ST.schritt[an]||1}); else if(dc<tot) kaufBlatt(null); else zeige("wdh"); };
+  var ts=$("terminStart"); if(ts) ts.onclick=terminBlatt;
   var hd=$("heuteDran"); if(hd) hd.onclick=function(){ zeige("wdh"); };
   var pk=$("probeKarte"); if(pk) pk.onclick=function(){ werkzeugOeffnen("simulator"); };
   waBinden();
@@ -626,12 +812,49 @@ function lektionZeigen(n, opts){
   var tpl=$("lesson-"+n); if(!tpl){ kaufBlatt("Kapitel "+n); return; }
   CURN=n; quizStarted=false; quizBar=null; ahaDone={};   /* neues Lektions-DOM -> Regler neu verbinden */
   var lb=$("lbody"); lb.innerHTML=""; lb.appendChild(tpl.content.cloneNode(true));
+  var hd=hoerDa(n); if(hd){ lb.insertAdjacentHTML("afterbegin", '<button class="chip2 hoer-chip" id="lHoeren">'+ic("play",14,2)+' Kapitel anhören · '+hd.min+' Min</button>'); $("lHoeren").onclick=function(){ hoerStart(n); }; }
   var steps=lb.querySelectorAll(".lstep"); TOTAL=steps.length;
   steps.forEach(function(s,i){ s.dataset.step=i+1; });
+  abrufKarten(n, steps);
   STEP = (opts && opts.gotoQuiz) ? TOTAL : Math.min(TOTAL, (opts && opts.schritt) || 1);
   MAXSTEP = Math.max(STEP, ST.done[n] ? TOTAL : (ST.schritt[n]||1));
   $("lkTitel").innerHTML = "<small>Kapitel "+n+"</small><b>"+lesson(n).t+"</b>";
   zeige("lektion"); renderStep(); gelernt();
+}
+/* Kurz geprüft (Bewertung A2, 19.12.2026): Am Ende eines Inhaltsabschnitts eine Frage zum gerade Gelesenen, mit sofortiger
+   Erklärung. Kein neuer Inhalt: Die Frage stammt aus der Fragenbank des Kapitels und passt über ihr Thema (subtopic) zum
+   Abschnittstext. Freiwillig, sperrt „Weiter“ nicht, zählt nicht in den Selbsttest. Falsch beantwortet → Thema landet in Wiederholen. */
+function abrufWoerter(t){ var d=document.createElement("div"); d.innerHTML=t; return d.textContent.toLowerCase().replace(/[^a-zäöüß0-9 ]+/g," ").split(/\s+/).filter(function(w){ return w.length>=5; }); }
+function abrufKarten(n, steps){
+  var bank=P.quiz[n]; if(!bank || !bank.questions) return;
+  var frei=bank.questions.filter(function(q){ return q.type==="single" && q.options && q.subtopic; }), benutzt={};
+  steps.forEach(function(s,i){
+    if(i<2 || i>=steps.length-1) return;
+    var h=s.querySelector("h2"); if(!h || /So gehen wir vor|Kern-Erkenntnis|Live Q|Fragerunde|Einstieg/i.test(h.textContent)) return;
+    if(s.querySelector("[data-aha]") || s.dataset.aha || s.querySelector(".aha")) return;
+    /* Überschrift zählt doppelt: Ein Poisson-Abschnitt, der die Binomialverteilung nur erwähnt, bekommt eine Poisson-Frage */
+    var text=s.textContent.toLowerCase(), kopf=h.textContent.toLowerCase(), best=null, bs=0;
+    frei.forEach(function(q){ if(benutzt[q.stem]) return; var w=abrufWoerter(q.subtopic); if(!w.length) return;
+      var st=function(x){ return x.slice(0, Math.max(5, x.length-2)); };
+      var ik=w.filter(function(x){ return kopf.indexOf(st(x))>=0; }).length/w.length, it=w.filter(function(x){ return text.indexOf(st(x))>=0; }).length/w.length;
+      var sc = ik>0 ? 2*ik+it : (it===1 ? 1 : 0); if(sc>bs){ bs=sc; best=q; } });
+    if(!best || bs<1) return;
+    benutzt[best.stem]=1;
+    var oi=-1, hh='<div class="glas abruf" data-abruf><span class="cap">Kurz geprüft · '+best.subtopic+'</span><p class="stamm">'+best.stem+'</p>';
+    best.options.forEach(function(o,k){ hh+='<button type="button" class="sa-opt" data-ab="'+k+'"><span class="bu">'+String.fromCharCode(65+k)+'</span><span class="tx2">'+o+'</span><span class="lb"></span></button>'; });
+    hh+='<div class="abruf-fb" aria-live="polite"></div></div>';
+    s.insertAdjacentHTML("beforeend", hh);
+    var box=s.querySelector("[data-abruf]:last-of-type");
+    box.querySelectorAll("[data-ab]").forEach(function(b){ b.onclick=function(){
+      if(box.classList.contains("locked")) return; box.classList.add("locked");
+      var k=+b.dataset.ab, ok=best.options[k]===best.answer;
+      box.querySelectorAll("[data-ab]").forEach(function(op,j){ op.disabled=true;
+        if(best.options[j]===best.answer){ op.classList.add("richtig"); op.querySelector(".bu").innerHTML=ic("haken",15,3); op.querySelector(".lb").textContent="Richtig"; }
+        else if(j===k){ op.classList.add("falsch"); op.querySelector(".bu").innerHTML=ic("x",13,3); op.querySelector(".lb").textContent="Deine Antwort"; } });
+      box.querySelector(".abruf-fb").innerHTML='<div class="erkl '+(ok?"richtig":"falsch")+'"><div class="ko">'+(ok?ic("haken",16,2.6)+" Sitzt":ic("x",16,2.6)+" Noch nicht – kommt in Wiederholen")+'</div>'+(best.feedback||"")+'</div>';
+      if(!ok){ ST.weak[n]=ST.weak[n]||[]; if(ST.weak[n].indexOf(best.subtopic)<0){ ST.weak[n].push(best.subtopic); ST.weakZeit[n]=Date.now(); save(); } }
+    }; });
+  });
 }
 function renderSegs(){
   var h=""; for(var k=1;k<=TOTAL;k++) h+='<button type="button" class="'+(k===STEP?"cur":k<STEP?"an":"")+'"'+(k>MAXSTEP?" disabled":"")+' data-go="'+k+'" aria-label="Schritt '+k+' von '+TOTAL+'"></button>';
@@ -654,7 +877,7 @@ function fussLektion(){ $("lNext").innerHTML="Weiter "+ic("pfeil",20,2.2); $("lN
 function fussQuiz(){ if(quizBar) quizBar(); }
 $("lPrev").addEventListener("click", function(){ if(STEP>1){ STEP--; renderStep(); } });
 $("lSegs").addEventListener("click", function(e){ var b=e.target.closest("button[data-go]"); if(!b||b.disabled) return; STEP=+b.dataset.go; renderStep(); });
-$("lZu").addEventListener("click", function(){ zeige("pfad"); });
+$("lZu").addEventListener("click", function(){ zurueck("pfad"); });   /* Bewertung C7 R4: zurück dorthin, wo die Lektion geöffnet wurde */
 (function(){ /* Wisch-Geste: links = weiter, rechts = zurück */
   var x0=null, y0=null, area=$("lbody");
   area.addEventListener("touchstart", function(e){ if(e.touches.length===1){ x0=e.touches[0].clientX; y0=e.touches[0].clientY; } }, {passive:true});
@@ -755,7 +978,7 @@ function buildQuiz(n){
   }
   function finish(){
     var pct=totalAnswered ? Math.round(100*totalCorrect/totalAnswered) : 0;
-    ST.quiz[n]={c:totalCorrect, n:totalAnswered, zeit:Date.now()}; ST.weak[n]=Object.keys(wrongSubs); ST.verlauf.push(pct); ST.verlauf=ST.verlauf.slice(-30); save();
+    ST.quiz[n]={c:totalCorrect, n:totalAnswered, zeit:Date.now()}; ST.weak[n]=Object.keys(wrongSubs); ST.weakZeit[n]=Date.now(); Object.keys(ST.stufe).forEach(function(k){ if(k.indexOf(n+"|")===0) delete ST.stufe[k]; }); ST.verlauf.push({p:pct, t:Date.now(), i:Math.random().toString(36).slice(2,10)});   /* Bewertung D2 R4: mit Zeit, damit zwei Geräte ohne Verlust zusammengeführt werden */ ST.verlauf=ST.verlauf.slice(-30); save();
     var w=Object.keys(wrongSubs);
     qarea.innerHTML="<div class='ergebnis'><div id='ergKugel'>"+ergebnisKugel(pct)+"</div><h2>"+totalCorrect+" von "+totalAnswered+" richtig</h2><p>"+esc(runden.join(" · "))+"</p>"+
       (w.length?"<div class='k3 wdh-liste'><div class='cap leise' style='padding:16px 18px 4px'>Landet in Wiederholen</div>"+w.map(function(s){ return "<div class='zeile'><i></i><span>"+s+"</span></div>"; }).join("")+"</div>":"<div class='k3' style='padding:16px 18px;margin-top:18px;text-align:left'>Alles saß. Nichts landet in Wiederholen.</div>")+
@@ -782,19 +1005,43 @@ function h3(n){
 var werkzeugeGeladen = {};
 RENDER.klausur = function(){
   var w=P.werkzeuge, h='<h1 class="satz" style="font-size:30px">Klausur</h1>';
-  var liste=[["simulator","Klausursimulator","Probeklausur unter echten Bedingungen","klausur"],["spick","Formelsammlung","Alle Formeln auf einen Blick, auch zum Ausdrucken","buch"],["plan","Notfallplan","Dein Lernplan bis zur Klausur","uhr"]].filter(function(x){ return w[x[0]]; });
+  var liste=["simulator","spick","plan"].filter(function(x){ return w[x]; }).map(function(x){ return [x].concat(WERKZEUG[x]); });
   if(!liste.length) h += '<div class="k3" style="padding:18px"><b>Für '+esc(P.name)+' gibt es noch keine Probeklausur.</b><p class="leise" style="margin-top:6px;font-size:14px;line-height:1.5">Lerne die Kapitel im Lernpfad. Der Selbsttest am Ende jedes Kapitels zeigt dir, was sitzt.</p></div>';
   else h += '<div class="k3" style="overflow:hidden">'+liste.map(function(x){ return '<button class="zeile" data-w="'+x[0]+'"><span style="color:var(--akz)">'+ic(x[3],22)+'</span><span><b>'+x[1]+'</b><span class="leise" style="display:block;font-size:13px;margin-top:2px">'+x[2]+'</span></span><span class="rechts">'+ic("weiter",18)+'</span></button>'; }).join("")+'</div>';
   $("s-klausur").innerHTML='<i class="p-bg a" aria-hidden="true"></i><i class="p-bg b" aria-hidden="true"></i>'+h;
   $("s-klausur").querySelectorAll("[data-w]").forEach(function(b){ b.onclick=function(){ werkzeugOeffnen(b.dataset.w); }; });
 };
+/* Ladezeit (Bewertung D3 R4): werkzeuge.js (Simulator, Lernplan) gehört nicht zum Start. Es wird beim ersten Öffnen geholt,
+   sonst nach dem Start in einer ruhigen Sekunde vorgeladen. Der Service Worker legt es beim Einrichten ab, damit es auch offline da ist. */
+var WZ_LADEN = null;
+function werkzeugeLaden(){
+  if(window.KC_WERKZEUG_simCore) return Promise.resolve();
+  if(!WZ_LADEN) WZ_LADEN = new Promise(function(ok, nein){
+    var hw=$("kcWerkzeuge"), sc=document.createElement("script"); sc.src=hw ? hw.getAttribute("href") : "laufzeit/werkzeuge.js"; sc.async=true;   /* mit Versionszeichen, nie eine alte Fassung aus dem Zwischenspeicher */
+    sc.onload=function(){ window.KC_WERKZEUG_simCore ? ok() : nein(new Error("werkzeuge.js unvollständig")); };
+    sc.onerror=function(){ WZ_LADEN=null; sc.remove(); nein(new Error("werkzeuge.js nicht ladbar")); };
+    document.head.appendChild(sc);
+  });
+  return WZ_LADEN;
+}
 function werkzeugOeffnen(w){
-  var titel={simulator:"Klausursimulator",spick:"Formelsammlung",plan:"Notfallplan"}[w];
+  var titel=WERKZEUG[w][0];
   zeige("werkzeug");
+  if(w!=="spick" && !window.KC_WERKZEUG_simCore){
+    $("wzKopf").innerHTML=unterKopf("wzZurueck", "klausur", titel); unterBinden("wzZurueck", "klausur");
+    document.querySelectorAll("#wzInhalt > [data-wz]").forEach(function(d){ d.style.display="none"; });
+    var lade=$("wzLaden"); if(!lade){ lade=document.createElement("div"); lade.id="wzLaden"; $("wzInhalt").appendChild(lade); }
+    lade.style.display=""; lade.innerHTML='<p class="leise" style="font-size:15px;padding:20px 4px">Einen Moment …</p>';
+    werkzeugeLaden().then(function(){ lade.style.display="none"; if(AKTIV==="werkzeug") werkzeugOeffnen(w); }).catch(function(){
+      lade.innerHTML='<div class="k3" style="padding:18px"><b>Das hat nicht geladen.</b><p class="leise" style="margin:6px 0 14px;font-size:14px;line-height:1.5">Prüfe deine Internetverbindung und versuch es noch einmal.</p><button class="pill neben" id="wzNochmal">Noch einmal versuchen</button></div>';
+      $("wzNochmal").onclick=function(){ werkzeugOeffnen(w); };
+    });
+    return;
+  }
+  var wl=$("wzLaden"); if(wl) wl.style.display="none";
   var sw=$("s-werkzeug"); if(!sw.querySelector(".p-bg")) sw.insertAdjacentHTML("afterbegin", '<i class="p-bg a" aria-hidden="true"></i><i class="p-bg b" aria-hidden="true"></i>');
   if(w==="spick"){ formelnOeffnen(); return; }
-  $("wzKopf").innerHTML='<button class="zurueck" id="wzZurueck">'+ic("zurueck",18,2.2)+' Klausur</button><h1>'+titel+'</h1>';
-  $("wzZurueck").onclick=function(){ zeige("klausur"); };
+  $("wzKopf").innerHTML=unterKopf("wzZurueck", "klausur", titel); unterBinden("wzZurueck", "klausur");
   document.querySelectorAll("#wzInhalt > [data-wz]").forEach(function(d){ d.style.display = d.dataset.wz===w ? "" : "none"; });
   if(!werkzeugeGeladen[w]){
     var d=document.createElement("div"); d.dataset.wz=w; d.id="screen-"+w;   /* die Werkzeug-CSS der Live-App hängt an #screen-simulator / #screen-plan */
@@ -808,7 +1055,10 @@ function werkzeugOeffnen(w){
     window.BK_SIM_BUY = function(){ kaufBlatt(null); };
     var core = {simulator:"KC_WERKZEUG_simCore", spick:"KC_WERKZEUG_spickCore", plan:"KC_WERKZEUG_planCore"}[w];
     try { if(window[core]) window[core](); if(w==="simulator" && window.BK_SIM_OPEN) window.BK_SIM_OPEN(); } catch(e){ console.error("Werkzeug "+w, e); }
-    if(w==="plan"){ var pdn=document.getElementById("planDone"); if(pdn && !pdn.hidden) d.innerHTML = notfallGeschafft(); notfallBinden(d); }
+    if(w==="plan"){ var pdn=document.getElementById("planDone");
+      if(pdn && !pdn.hidden) d.innerHTML = (ZT && ZT.offen) ? terminKarte() : notfallGeschafft();
+      else if(ZT && ZT.eigen) d.insertAdjacentHTML("afterbegin", '<p class="leise" style="font-size:14px;margin:0 0 12px">'+esc(ZT.hubSub)+' <button class="textknopf" data-termin>Ändern</button></p>');
+      notfallBinden(d); }
   } else if(w==="simulator" && window.BK_SIM_OPEN) window.BK_SIM_OPEN();
 }
 
@@ -833,12 +1083,34 @@ function formelnOeffnen(){
   var d=document.querySelector('#wzInhalt > [data-wz="spick"]');
   if(!d){ d=document.createElement("div"); d.dataset.wz="spick"; $("wzInhalt").appendChild(d); }
   FS.box=d; FS.an=null; formelnZeichnen();
+  fsPdfAblegen(F);
 }
+/* Bewertung D1 R4: Wer die Formelsammlung einmal geöffnet hat, hat ihre PDFs auch offline (der Service Worker legt jede Antwort ab).
+   Codex R6: erst als erledigt merken, wenn ALLE PDFs angekommen sind; scheitert eine, gilt das Fach als offen und wird beim
+   nächsten Öffnen oder sobald das Netz zurück ist erneut versucht. */
+var FS_PDF = {};   /* Fach -> "laeuft" | "ok" */
+function fsPdfAblegen(f){
+  if(!navigator.serviceWorker || !navigator.serviceWorker.controller || FS_PDF[f]) return;
+  var kap = (f===F && FS.kap) ? FS.kap : [];
+  FS_PDF[f] = "laeuft";
+  Promise.all(["formelsammlung.pdf"].concat(kap.map(function(k){ return "kapitel_"+String(k.nr).replace(/[^A-Za-z0-9]/g,"")+".pdf"; }))
+    .map(function(datei){ return fetch("pdf/"+f+"/"+datei).then(function(r){ if(r.status!==200) throw new Error(datei); return r.arrayBuffer(); }); }))
+    .then(function(){ FS_PDF[f] = "ok"; FS_PDF_N[f] = 0; },
+          function(){ delete FS_PDF[f]; var n = FS_PDF_N[f] = (FS_PDF_N[f]||0) + 1; if(n < 3) setTimeout(function(){ fsPdfAblegen(f); }, 4000*n); });   /* zwei Wiederholungen nach 4 und 8 s */
+}
+var FS_PDF_N = {};
+window.addEventListener("online", function(){ if(FS.kap && F && FS_PDF[F]!=="ok") fsPdfAblegen(F); });
 function formelnZeichnen(){
   var an=FS.an, d=FS.box, pdf='<button class="zurueck" id="fsPdf" style="margin-left:auto;padding:0 14px">'+ic("druck",17)+' PDF</button>';
-  $("wzKopf").innerHTML='<button class="zurueck" id="wzZurueck">'+ic("zurueck",18,2.2)+(an===null?" Klausur":" Inhalt")+'</button><h1>Formelsammlung</h1>'+pdf;
-  $("wzZurueck").onclick=function(){ if(FS.an===null) zeige("klausur"); else { FS.an=null; formelnZeichnen(); window.scrollTo(0,0); } };
-  $("fsPdf").onclick=formelnDrucken;
+  $("wzKopf").innerHTML=unterKopf("wzZurueck", "klausur", WERKZEUG.spick[0], pdf);
+  if(an!==null) $("wzZurueck").lastChild.textContent=" Inhalt";
+  $("wzZurueck").onclick=function(){ if(FS.an===null) zurueck("klausur"); else { FS.an=null; formelnZeichnen(); window.scrollTo(0,FS.y||0); } };
+  /* PDF (Simon 19.12.): fertige Datei statt Druckdialog, der in der Home-Bildschirm-App nichts tut.
+     Übersicht = ganze Sammlung, Kapitelseite = nur dieses Kapitel. */
+  $("fsPdf").onclick=function(){
+    var datei = an===null ? "formelsammlung.pdf" : "kapitel_"+String(FS.kap[an].nr).replace(/[^A-Za-z0-9]/g,"")+".pdf";
+    window.open("pdf/"+F+"/"+datei, "_blank", "noopener");
+  };
   var h='<div class="fs-neu">';
   if(an===null){
     h+='<p class="unter" style="margin-top:-4px">Alle Formeln aus '+esc(P.name)+', nach Kapiteln. Tipp ein Kapitel an.</p><div class="glas trenn" style="overflow:hidden">'+
@@ -851,7 +1123,7 @@ function formelnZeichnen(){
        (k.merke?'<div class="merke"><b>Merke:</b> '+k.merke+'</div>':'');
   }
   d.innerHTML=h+'</div>';
-  d.querySelectorAll("[data-i]").forEach(function(b){ b.onclick=function(){ FS.an=+b.dataset.i; formelnZeichnen(); window.scrollTo(0,0); }; });
+  d.querySelectorAll("[data-i]").forEach(function(b){ b.onclick=function(){ FS.y=window.scrollY||0; FS.an=+b.dataset.i; formelnZeichnen(); window.scrollTo(0,0); }; });
   var ch=$("fsChips"), akt=ch && ch.querySelector(".an"); if(akt) ch.scrollLeft = Math.max(0, ch.scrollLeft + akt.getBoundingClientRect().left - ch.getBoundingClientRect().left - 22);
 }
 function formelnDrucken(){
@@ -868,11 +1140,18 @@ function notfallGeschafft(){
   if(andere.length) h+='<div class="glas trenn" style="margin-top:12px;overflow:hidden">'+andere.map(function(f){ var k=KATALOG[f];
       return '<button class="nf-fach" data-fach="'+f+'">'+kugel(f,42)+'<span class="tx"><b>'+esc(k.kuerzel)+' · '+esc(k.name)+'</b><small>'+k.kapitel+' Kapitel · Probelektion gratis</small></span><span class="leise">'+ic("weiter",16)+'</span></button>'; }).join("")+'</div>';
   /* Cashback gibt es nur zum Komplettpaket, deshalb nur dort sichtbar [Annahme, Runde 3] */
-  if(hasKomplett()) h+='<a class="k3 karte-zeile" id="nfFeedback" href="https://wa.me/4915204709375?text='+encodeURIComponent("Feedback zur Vorbereitung ("+P.kuerzel+")")+'" target="_blank" rel="noopener" style="padding:16px 18px;margin-top:18px;text-decoration:none;color:inherit">'+
+  if(hasKomplett()) h+='<a class="k3 karte-zeile" id="nfFeedback" href="https://wa.me/'+KONTAKT.wa+'?text='+encodeURIComponent("Feedback zur Vorbereitung ("+P.kuerzel+")")+'" target="_blank" rel="noopener" style="padding:16px 18px;margin-top:18px;text-decoration:none;color:inherit">'+
         '<span class="hd-symb" style="width:40px;height:40px;border-radius:12px;background:var(--richtigBg)">'+ic("blase",21)+'</span><span class="t"><b style="font-size:15px">10 € für dein Feedback</b><span class="leise" style="display:block;font-size:13px;margin-top:2px">Für Komplettpaket-Kunden</span></span><span class="leise">'+ic("pfeil",20)+'</span></a>';
   return h;
 }
+/* Ohne Termin (Bewertung A7, 19.12.2026): statt „Klausur geschafft“ die Frage nach dem eigenen Termin */
+function terminKarte(){
+  return '<div class="glas" style="padding:20px 18px"><span class="nf-symb">'+ic("kalender",24,2.2)+'</span><h2 class="kopf2">Wann schreibst du die Klausur?</h2>'+
+    '<p class="unter" style="margin:0 0 16px">Der offizielle Termin steht noch nicht fest. Trag deinen Termin ein, dann verteilt der Plan die '+P.kapitel.length+' Kapitel rückwärts bis dahin.</p>'+
+    '<button class="pill haupt" data-termin>Klausurtermin eintragen '+ic("pfeil",20,2.2)+'</button></div>';
+}
 function notfallBinden(d){
+  d.querySelectorAll("[data-termin]").forEach(function(b){ b.onclick=terminBlatt; });
   d.querySelectorAll("[data-fach]").forEach(function(b){ b.onclick=function(){ var f=b.dataset.fach;
     if(APP.faecher.indexOf(f)<0){ APP.faecher.push(f); appSichern(); }
     fachAktivieren(f).then(function(){ openLesson(P.gratis.length ? P.gratis[0] : P.kapitel[0].n); }).catch(fehler); }; });
@@ -882,31 +1161,52 @@ function notfallBinden(d){
 /* Runde 3 A (Simon 19.12.2026): eine Frage je schwachem Thema als Karte im Stapel. Richtig: grün, fliegt nach links,
    das Thema verlässt Wiederholen. Falsch: wackelt, zeigt die Lösung, fliegt nach rechts, das Thema bleibt. */
 var WDH = null;
-function wdhKarten(){
+/* Wiederholen im Abstand (Bewertung 19.12.2026, Kriterium A4): Ein schwaches Thema muss dreimal sitzen —
+   sofort, nach 2 Tagen und nach 6 Tagen. Erst dann ist es raus. Jede Runde kommt eine andere Frage zum Thema.
+   Die Stufen liegen auf dem Gerät (ST.stufe), die Themen selbst im Konto (ST.weak). */
+/* Angepasst an die Leistung (Bewertung A4): Wer ein Thema in Wiederholen schon einmal falsch hatte, bekommt kürzere
+   Abstände und eine Runde mehr (0/1/3/7 Tage). Ein Eintrag, der älter ist als der letzte Selbsttest des Kapitels (quiz.zeit), zählt nicht. */
+var WDH_ABSTAND = [0, 2, 6], WDH_ABSTAND_SCHWER = [0, 1, 3, 7];
+/* Simon 20.12.2026 (Stift f-wdh): Kein Thema wird erst nach der Klausur wieder fällig. Läge der nächste Abstand hinter dem
+   Vorabend der Klausur (18 Uhr), kommt das Thema am Vorabend dran. Ist die Klausur schon morgen früh oder heute, bleibt der Abstand. */
+function wdhFaellig(regulaer){
+  var tag = ZT && ZT.klausurTag; if(!tag) return regulaer;
+  var vorabend = new Date(tag+"T00:00").getTime() - 6*36e5, jetzt = Date.now();
+  return (vorabend > jetzt + 4*36e5 && regulaer > vorabend) ? vorabend : regulaer;
+}
+function wdhPlan(st){ return st.x ? WDH_ABSTAND_SCHWER : WDH_ABSTAND; }
+function wdhStufe(n, sub){ var st=ST.stufe[n+"|"+sub], tz=ST.quiz[n] && ST.quiz[n].zeit || 0; return st && (st.t||0) >= tz ? st : {s:0, f:0, x:0}; }
+function wdhAlle(){
   var k=[];
   P.kapitel.forEach(function(kap){ var n=kap.n, bank=P.quiz[n]; (ST.weak[n]||[]).forEach(function(sub){
     if(!bank) return;
-    var qs=bank.questions.filter(function(q){ return q.subtopic===sub; }), q=qs.filter(function(x){ return x.type==="single"; })[0] || qs[0];
-    if(q) k.push({n:n, sub:sub, q:q}); }); });
+    var qs=bank.questions.filter(function(q){ return q.subtopic===sub; }); if(!qs.length) return;
+    var st=wdhStufe(n, sub), q=qs[st.s % qs.length];
+    k.push({n:n, sub:sub, q:q, faellig:st.f}); }); });
   return k;
 }
+function wdhKarten(){ var jetzt=Date.now(); return wdhAlle().filter(function(x){ return x.faellig<=jetzt; }); }
+function wdhNaechste(){ var jetzt=Date.now(), z=wdhAlle().map(function(x){ return x.faellig; }).filter(function(f){ return f>jetzt; }); return z.length ? Math.min.apply(null, z) : null; }
+function wdhTag(ts){ var d=new Date(ts), h=new Date(); h.setHours(0,0,0,0); var t=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-h)/864e5);
+  return t<=1 ? "morgen" : t===2 ? "übermorgen" : "in "+t+" Tagen"; }
 RENDER.wdh = function(){
-  if(!WDH || WDH.fach!==F || WDH.fertig) WDH = {fach:F, karten:wdhKarten(), i:0, richtig:0};
+  if(!WDH || WDH.fach!==F || WDH.fertig) WDH = {fach:F, karten:wdhKarten(), i:0, richtig:0, erg:[]};
   wdhZeichnen();
 };
 function wdhZeichnen(){
   var kug='<i class="p-bg a" aria-hidden="true"></i><i class="p-bg b" aria-hidden="true"></i>', h=kug+'<h1 class="satz" style="font-size:30px;margin-bottom:6px">Wiederholen</h1>';
   var K=WDH.karten, N=K.length;
   if(!N){
-    var quiz=Object.keys(ST.quiz).length;
-    h+='<div class="glas" style="padding:18px;margin-top:14px"><b>'+(quiz?"Alles sitzt.":"Noch nichts zu wiederholen.")+'</b><p class="leise" style="margin-top:6px;font-size:14px;line-height:1.5">'+
-       (quiz?"Aus deinen Selbsttests wartet gerade kein Thema.":"Nach jedem Selbsttest landen die Themen hier, die noch nicht sitzen.")+'</p></div>';
+    var quiz=Object.keys(ST.quiz).length, nx=wdhNaechste();
+    h+='<div class="glas" style="padding:18px;margin-top:14px"><b>'+(nx?"Für heute ist alles wiederholt.":quiz?"Alles sitzt.":"Noch nichts zu wiederholen.")+'</b><p class="leise" style="margin-top:6px;font-size:14px;line-height:1.5">'+
+       (nx?"Das nächste Thema kommt "+wdhTag(nx)+" zur Probe wieder. So bleibt es bis zur Klausur im Kopf.":quiz?"Aus deinen Selbsttests wartet gerade kein Thema.":"Nach jedem Selbsttest landen die Themen hier, die noch nicht sitzen.")+'</p></div>';
     $("s-wdh").innerHTML=h; return;
   }
   if(WDH.i>=N){
     var rest=wdhKarten().length; WDH.fertig=true;
     h+='<div class="glas mitte" style="padding:24px 18px;margin-top:18px"><span class="nf-symb" style="margin:0 auto 12px">'+ic("haken",26,2.6)+'</span><h2 class="kopf2">'+WDH.richtig+' von '+N+' sitzen jetzt.</h2>'+
-       '<p class="unter" style="margin:0 0 16px">'+(rest?(rest===1?"Ein Thema bleibt":rest+" Themen bleiben")+" in Wiederholen.":"Nichts mehr offen.")+'</p>'+
+       '<p class="unter" style="margin:0 0 16px">'+(rest?(rest===1?"Ein Thema bleibt":rest+" Themen bleiben")+" für heute in Wiederholen.":"Für heute ist nichts mehr offen.")+
+       (WDH.richtig?' Was gerade saß, kommt in ein paar Tagen noch einmal zur Probe. Erst wenn es dann wieder sitzt, ist es raus.':'')+'</p>'+
        (rest?'<button class="pill haupt" id="wdhNochmal">Noch einmal ('+rest+') '+ic("pfeil",20,2.2)+'</button>':'<button class="pill neben" id="wdhPfad">Zum Lernpfad</button>')+'</div>';
     $("s-wdh").innerHTML=h;
     var nm=$("wdhNochmal"); if(nm) nm.onclick=function(){ WDH=null; RENDER.wdh(); window.scrollTo(0,0); };
@@ -915,8 +1215,9 @@ function wdhZeichnen(){
   }
   var kapitel={}; K.forEach(function(x){ kapitel[x.n]=1; }); var kn=Object.keys(kapitel);
   h+='<p class="unter">'+N+(N===1?" Thema":" Themen")+' aus '+(kn.length===1?'Kapitel '+kn[0]+' · '+lesson(+kn[0]).t:kn.length+' Kapiteln')+'</p>';
-  var segs=""; for(var i=0;i<N;i++) segs+='<i class="'+(i<=WDH.i?"an":"")+'"></i>';
-  h+='<div class="wkopf"><div class="seg s6">'+segs+'</div><span>'+(WDH.i+1)+' / '+N+'</span></div>';
+  /* Leiste (Simon 19.12.): beantwortete Karten grün = richtig, rot = falsch; die aktuelle Karte ist markiert, bis sie beantwortet ist */
+  var segs=""; for(var i=0;i<N;i++) segs+='<i class="'+(i<WDH.i?(WDH.erg[i]===false?"falsch":"an"):(i===WDH.i?"jetzt":""))+'"></i>';
+  h+='<div class="wkopf"><div class="seg s6" id="wdhSeg">'+segs+'</div><span>'+(WDH.i+1)+' / '+N+'</span></div>';
   var x=K[WDH.i], q=x.q, hinten=Math.min(2, N-WDH.i-1);
   h+='<div class="stapel">'+(hinten>1?'<div class="hinten glas h2"></div>':'')+(hinten>0?'<div class="hinten glas h1"></div>':'')+
      '<div class="glas karte" id="wdhKarte"><span class="cap">Kapitel '+x.n+' · '+x.sub+'</span><p class="stamm">'+q.stem+'</p>';
@@ -936,16 +1237,21 @@ function wdhAntwort(x, oi){
     var v=parseFloat(raw.replace(",",".")); if(raw.indexOf("/")>0){ var pr=raw.replace(",",".").split("/"); v=parseFloat(pr[0])/parseFloat(pr[1]); }
     ok=!isNaN(v) && Math.abs(v-q.answer)<=(q.tolerance||0.001); el.disabled=true; el.classList.add(ok?"richtig":"falsch"); $("wdhPruefen").style.display="none"; }
   karte.classList.add("locked");
+  WDH.erg[WDH.i]=ok; var sg=$("wdhSeg"); if(sg && sg.children[WDH.i]) sg.children[WDH.i].className=ok?"an":"falsch";
   if(q.type==="single") karte.querySelectorAll(".sa-opt").forEach(function(op,k){ op.disabled=true;
     if(q.options[k]===q.answer){ op.classList.add("richtig"); op.querySelector(".bu").innerHTML=ic("haken",15,3); op.querySelector(".lb").textContent="Richtig"; }
     else if(k===oi){ op.classList.add("falsch"); op.querySelector(".bu").innerHTML=ic("x",13,3); op.querySelector(".lb").textContent="Deine Antwort"; } });
   var weiter=function(seite){ karte.classList.add(seite); setTimeout(function(){ WDH.i++; wdhZeichnen(); }, STILL?0:450); };
   if(ok){
     WDH.richtig++;
-    ST.weak[x.n]=(ST.weak[x.n]||[]).filter(function(s){ return s!==x.sub; }); save();
+    var st=wdhStufe(x.n, x.sub), neu=st.s+1, schl=x.n+"|"+x.sub, plan=wdhPlan(st);
+    if(neu>=plan.length){ delete ST.stufe[schl]; ST.weak[x.n]=(ST.weak[x.n]||[]).filter(function(s){ return s!==x.sub; }); ST.weakZeit[x.n]=Date.now(); }
+    else ST.stufe[schl]={s:neu, f:wdhFaellig(Date.now()+plan[neu]*864e5), x:st.x||0, t:Date.now()};
+    save();
     karte.classList.add("ok"); karte.insertAdjacentHTML("afterbegin", '<span class="stempel">RICHTIG</span>');
     setTimeout(function(){ weiter("raus-links"); }, STILL?300:800);
   } else {
+    var alt=wdhStufe(x.n, x.sub); ST.stufe[x.n+"|"+x.sub]={s:0, f:0, x:(alt.x||0)+1, t:Date.now()}; save();   /* falsch: wieder von vorn, ab jetzt kürzere Abstände */
     if(!STILL) karte.classList.add("wackeln");
     $("wdhFb").innerHTML='<div class="erkl falsch"><div class="ko">'+ic("x",16,2.6)+' Noch nicht</div>'+q.feedback+'</div><button class="pill neben" id="wdhWeiter" style="margin-top:12px">Nächste Karte '+ic("pfeil",20,2.2)+'</button>';
     $("wdhWeiter").onclick=function(){ weiter("raus-rechts"); };
@@ -961,12 +1267,11 @@ function initialen(name, mail){
   var m=String(mail||"").trim(); return m ? m.charAt(0).toUpperCase() : "";
 }
 RENDER.profil = function(){
-  var an=KONTO.angemeldet(), unter = an ? (KONTO.texte ? KONTO.texte.profil : (hasKomplett()?"Komplettpaket":"Angemeldet")+" · Abmelden")
+  var an=KONTO.angemeldet(), unter = an ? (KONTO.texte ? KONTO.texte.profil : (hasKomplett()?"Komplettpaket":"Angemeldet")+" · Konto verwalten")
                                         : KONTO.ausfall ? "Anmeldung gerade nicht erreichbar" : "Fortschritt nur auf diesem Gerät · Anmelden";
   var ini = an ? initialen(KONTO.name ? KONTO.name() : "", KONTO.email()) : "";
   var h='<i class="p-bg a" aria-hidden="true"></i><i class="p-bg b" aria-hidden="true"></i><button class="k3 konto" id="pKonto"><span class="ava'+(ini?" init":"")+'">'+(ini?esc(ini):ic("ich",20))+'</span><span style="flex:1"><b style="font-size:17px">'+(an?esc(KONTO.email()):"Ohne Konto")+'</b><span class="leise" style="display:block;font-size:13px;margin-top:3px">'+unter+'</span></span><span class="leise">'+ic("weiter",18)+'</span></button>';
   h+='<div class="titel-kl">Meine Fächer</div><div class="k3" style="overflow:hidden"><button class="zeile" id="pFaecher"><span style="flex:1"><b>'+APP.faecher.length+(APP.faecher.length===1?" Fach":" Fächer")+'</b><span style="display:flex;gap:4px;margin-top:8px">'+APP.faecher.map(function(f){ return kugel(f,28); }).join("")+'</span></span><span class="rechts">'+ic("weiter",18)+'</span></button>'+
-     '<button class="zeile" id="pRechnung"><span style="color:var(--leise)">'+ic("beleg",20)+'</span><b>Rechnungen</b><span class="rechts">mit Konto '+ic("weiter",18)+'</span></button>'+
      '<button class="zeile" id="pNeu"><span style="color:var(--akz)">'+ic("plus",20,2.2)+'</span><b style="color:var(--akz)">Fach hinzufügen</b><span class="rechts">'+ic("weiter",18)+'</span></button></div>';
   h+='<div class="titel-kl">Darstellung</div><div class="k3 darst">'+[["hell","Hell","w"],["dunkel","Dunkel","s"],["geraet","Wie am Gerät","g"]].map(function(d){ return '<button data-d="'+d[0]+'" class="'+(APP.darstellung===d[0]?"an":"")+'" aria-pressed="'+(APP.darstellung===d[0])+'"><span class="vs '+d[2]+'"><i></i><u><em></em><em></em></u></span>'+d[1]+'<span class="rd"></span></button>'; }).join("")+'</div>';
   h+='<div class="titel-kl">Hilfe</div><div class="k3" style="overflow:hidden"><button class="zeile" id="pHilfe"><span style="flex:1"><b>Hilfe und Kontakt</b><span class="leise" style="display:block;font-size:13px;margin-top:2px">Frage stellen · E-Mail · WhatsApp</span></span><span class="rechts">'+ic("weiter",18)+'</span></button></div>';
@@ -978,11 +1283,11 @@ RENDER.profil = function(){
   $("pKonto").onclick=function(){
     if(KONTO.ausfall) return;
     if(!KONTO.angemeldet()){ anmeldenBlatt(); return; }
+    zeige("konto"); return;   /* Runde 4 P5 A: eigene Konto-Seite, Abmelden dort unten */
     blatt("Abmelden", '<p style="font-size:15px;line-height:1.5;margin-bottom:18px">Danach sind auf diesem Gerät wieder nur die Gratis-Kapitel frei. Dein Fortschritt bleibt auf diesem Gerät.</p><button class="pill haupt" id="abmJa">Abmelden</button>');
     $("abmJa").onclick=function(){ var b=$("abmJa"); knopfLaeuft(b, true, "Einen Moment …"); KONTO.abmelden().then(function(){ blattZu(); zeige("profil"); }); };
   };
   $("pFaecher").onclick=function(){ EB_BEARBEITEN=false; EB_HER="profil"; zeige("faecher"); };
-  $("pRechnung").onclick=function(){ stufe2("Rechnungen"); };
   $("pNeu").onclick=function(){ fachHinzufuegenBlatt(function(f){ fachAktivieren(f).then(function(){ zeige("start"); }).catch(fehler); }); };
   $("pHilfe").onclick=function(){ zeige("hilfe"); };
   $("s-profil").querySelectorAll("[data-d]").forEach(function(b){ b.onclick=function(){ APP.darstellung=b.dataset.d; appSichern(); themaSetzen(); leisteBauen(); zeige("profil",{keinScroll:true}); }; });
@@ -1000,24 +1305,126 @@ RENDER.profil = function(){
     };
   };
 };
+/* ================= Konto (Runde 4 P5 A, Simon 19.12.2026): eigene Seite, Rechnungen nur hier, Abmelden + Löschen unten ================= */
+RENDER.konto = function(){
+  if(!KONTO.angemeldet()){ zeige("profil"); return; }
+  var mail=KONTO.email(), name=KONTO.name ? KONTO.name() : "", ini=initialen(name, mail);
+  var pakete=[]; FAECHER.forEach(function(f){
+    if(KONTO.hat(f+"-komplett")){ pakete.push(KATALOG[f].name); return; }
+    var n=0; for(var i=1;i<=30;i++) if(KONTO.hat(f+"-kap-"+i)) n++;
+    if(n) pakete.push(KATALOG[f].name+" ("+n+(n===1?" Kapitel)":" Kapitel)"));
+  });
+  var h=unterKopf("kZ", "profil", "Konto")+
+    '<div class="konto-kopf"><span class="ava gross init">'+esc(ini)+'</span>'+(name?'<b>'+esc(name)+'</b>':'')+'<span class="leise">'+esc(mail)+'</span></div>'+
+    '<div class="titel-kl">Persönliche Daten</div><div class="k3" style="overflow:hidden">'+(name?'<div class="zeile"><b style="font-weight:500">Name</b><span class="rechts">'+esc(name)+'</span></div>':'')+
+      '<div class="zeile"><b style="font-weight:500">E-Mail</b><span class="rechts" style="min-width:0;overflow:hidden;text-overflow:ellipsis">'+esc(mail)+'</span></div></div>'+
+    '<div class="titel-kl">Sicherheit</div><div class="k3" style="overflow:hidden"><button class="zeile" id="kPw"><b style="font-weight:500">Passwort ändern</b><span class="rechts">'+ic("weiter",18)+'</span></button></div>'+
+    '<div class="titel-kl">Käufe</div><div class="k3" style="overflow:hidden"><div class="zeile"><b style="font-weight:500">Meine Pakete</b><span class="rechts">'+(pakete.length?esc(pakete.join(", ")):"noch keins")+'</span></div>'+
+      '<button class="zeile" id="kRechnung"><span style="color:var(--leise)">'+ic("beleg",20)+'</span><b style="font-weight:500">Rechnungen</b><span class="rechts">'+ic("weiter",18)+'</span></button></div>'+
+    '<button class="pill neben" id="kAbm" style="margin-top:26px">Abmelden</button>'+
+    '<button class="k-loeschen" id="kLoeschen">Konto löschen</button>';
+  $("s-konto").innerHTML='<i class="p-bg a" aria-hidden="true"></i><i class="p-bg b" aria-hidden="true"></i>'+h;
+  unterBinden("kZ", "profil");
+  $("kRechnung").onclick=function(){ stufe2("Rechnungen"); };
+  $("kPw").onclick=function(){
+    blatt("Passwort ändern", '<form id="kpwForm" novalidate><input type="email" autocomplete="username" value="'+esc(mail)+'" hidden>'+
+      '<label class="feld-l" for="kpwN">Neues Passwort</label><input class="feld" id="kpwN" type="password" autocomplete="new-password" minlength="6">'+
+      '<label class="feld-l" for="kpwW">Passwort wiederholen</label><input class="feld" id="kpwW" type="password" autocomplete="new-password">'+
+      '<p id="kpwFehler" class="feld-f" role="alert"></p><button class="pill haupt" id="kpwOk" type="submit">Passwort speichern</button></form>');
+    var N=$("kpwN"), W=$("kpwW"), f=$("kpwFehler"), b=$("kpwOk");
+    setTimeout(function(){ N.focus(); }, 50);
+    $("kpwForm").onsubmit=function(ev){
+      ev.preventDefault();
+      if((N.value||"").length<6){ f.textContent="Bitte mindestens 6 Zeichen."; N.focus(); return; }
+      if(N.value!==W.value){ f.textContent="Die beiden Passwörter stimmen nicht überein."; W.focus(); return; }
+      knopfLaeuft(b, true, "Einen Moment …");
+      KONTO.passwortSetzen(N.value).then(function(r){
+        knopfLaeuft(b, false, "Passwort speichern");
+        if(!r.ok){ f.textContent=r.fehler; return; }
+        blatt("Passwort geändert", '<p style="font-size:15px;line-height:1.5">Ab jetzt meldest du dich mit dem neuen Passwort an.</p>');
+      });
+    };
+  };
+  $("kAbm").onclick=function(){
+    blatt("Abmelden", '<p style="font-size:15px;line-height:1.5;margin-bottom:18px">Danach sind auf diesem Gerät wieder nur die Gratis-Kapitel frei. Dein Fortschritt bleibt auf diesem Gerät.</p><button class="pill haupt" id="abmJa">Abmelden</button>');
+    $("abmJa").onclick=function(){ var b=$("abmJa"); knopfLaeuft(b, true, "Einen Moment …"); KONTO.abmelden().then(function(){ blattZu(); zeige("profil"); }); };
+  };
+  /* Löschen läuft bis zum Server-Baustein über eine Anfrage an das Team (Simons Ja zum Baustein steht aus) */
+  $("kLoeschen").onclick=function(){
+    var mailto="mailto:"+KONTAKT.mail+"?subject="+encodeURIComponent("Konto löschen")+"&body="+encodeURIComponent("Bitte löscht mein Klausur-Checker-Konto ("+mail+") mit allen gespeicherten Lernständen.");
+    blatt("Konto löschen", '<p style="font-size:15px;line-height:1.5;margin-bottom:12px">Wir löschen dein Konto und alle Lernstände, die im Konto gespeichert sind. Gekaufte Pakete sind danach nicht mehr nutzbar.</p>'+
+      '<p class="leise" style="font-size:14px;line-height:1.5;margin-bottom:18px">Schick uns dafür die vorbereitete E-Mail. Wir bestätigen dir die Löschung per E-Mail.</p>'+
+      '<a class="pill haupt" href="'+mailto+'" style="background:var(--falsch);color:#fff;text-decoration:none;justify-content:center">Löschung anfragen</a>');
+  };
+};
 RENDER.recht = function(o){
   if(!o.teil) return;
-  $("s-recht").innerHTML='<div class="uk"><button class="zurueck" id="rZ">'+ic("zurueck",18,2.2)+' Profil</button></div><div class="kc-inhalt" id="rInhalt">'+(KC_RECHT[o.teil]||"")+'</div>';
-  $("rZ").onclick=function(){ zeige("profil"); };
+  var rt=(/<h1>([^<]*)<\/h1>/.exec(KC_RECHT[o.teil]||"")||[])[1]||"Rechtliches";
+  $("s-recht").innerHTML=unterKopf("rZ", "profil", rt)+'<div class="kc-inhalt" id="rInhalt">'+(KC_RECHT[o.teil]||"")+'</div>';
+  unterBinden("rZ", "profil");
   $("rInhalt").querySelectorAll(".scr-h,[data-tab]").forEach(function(x){ if(x.classList.contains("scr-h")) x.remove(); });
 };
 
 /* ================= Hilfe (HC): Übergabe an WhatsApp und E-Mail ================= */
+/* Runde 4 P6 A (Simon 19.12.2026): Hilfe antwortet zuerst aus einem festen Katalog (nur belegte App-Fakten),
+   sonst Übergabe ans Team mit der Frage. Verlauf bleibt auf diesem Gerät (Speicher "hilfe-v1"). Keine KI, keine Fachfragen. */
+var HC_KATALOG = [
+  {w:["passwort","kennwort","login vergessen"], a:'<b>Passwort ändern:</b> Angemeldet tippst du im Profil oben auf dein Konto, dann auf „Passwort ändern“.<br><b>Passwort vergessen:</b> Beim Anmelden auf „Passwort vergessen?“ tippen. Du bekommst eine E-Mail mit einem Link.'},
+  {w:["preis","kosten","kostet","kaufen","bezahl","komplettpaket","bundle","paket","euro","€"], nurKauf:true, a:'<b>Komplettpaket: '+PREIS.paket+'</b> – alle Kapitel in der App, das Workbook mit allen Handouts per E-Mail und die Live-Q&amp;A gratis dazu.<br><b>Kapitel-Bundle: '+PREIS.bundle+'</b> – Lektion und Handout-PDF für ein Kapitel.', knopf:["Pakete ansehen","kauf"]},
+  {w:["freischalt","gekauft","kauf-mail","start-passwort","startpasswort","nicht frei","gesperrt"], a:'Melde dich mit der E-Mail-Adresse aus deinem Kauf an: Profil → oben antippen → Anmelden. Das Start-Passwort steht in deiner Kauf-Mail. Danach sind deine Kapitel frei.'},
+  {w:["fortschritt","gerät","handy","laptop","synchron","verloren"], a:'Ohne Konto bleibt dein Fortschritt nur auf diesem Gerät. Wenn du angemeldet bist, speichert dein Konto erledigte Kapitel, Selbsttest-Ergebnisse und schwache Themen. Die findest du auf jedem Gerät wieder, auf dem du dich anmeldest, ebenso die Stelle in der Lektion und deinen Wiederholen-Stand. Nur ein selbst eingetragener Klausurtermin bleibt auf dem Gerät.'},
+  {w:["fach hinzu","anderes fach","neues fach","fächer"], paar:[[" fach","entfern"],[" fach","lösch"],[" fach","weg"],[" fach","raus"],["fächer","entfern"],["fächer","lösch"]], a:'<b>Fach entfernen:</b> Profil → unter „Meine Fächer“ die Fächerzeile antippen → „Bearbeiten“, dann beim Fach auf das Minus tippen.<br><b>Fach dazunehmen:</b> Profil → „Fach hinzufügen“. Zwischen deinen Fächern wechselst du oben auf der Startseite mit „Fach“.'},
+  {w:["formelsammlung","formel","pdf","drucken","ausdruck"], werkzeug:"spick", a:'Klausur → Formelsammlung. Oben rechts lädst du sie als PDF, entweder die ganze Sammlung oder nur das geöffnete Kapitel.'},
+  {w:["abmeld","mich ab","ausloggen","logout","lösch:4"], a:'<b>Fortschritt löschen:</b> ganz unten im Profil, „Fortschritt auf diesem Gerät löschen“.<br><b>Abmelden oder Konto löschen:</b> Angemeldet tippst du im Profil oben auf dein Konto. Ganz unten stehen „Abmelden“ und „Konto löschen“.'},
+  {w:["lernplan","plan bis","wie viel pro tag","zeitplan"], werkzeug:"plan", a:function(){ return 'Klausur → „'+WERKZEUG.plan[0]+'“. '+WERKZEUG.plan[1].replace(/^Rechnet/,"Er rechnet")+'.'; }},
+  {w:["dunkel","hell","dark","nachtmodus","farbe"], a:'Profil → Darstellung: Hell, Dunkel oder wie am Gerät eingestellt.'},
+  {w:["rechnung","beleg","quittung"], a:'Rechnungen kommen später in dein Konto (Profil, oben auf dein Konto tippen). Bis dahin schreib uns kurz, dann helfen wir dir weiter.', team:true},
+  {w:["simulator","probeklausur","modus","marathon"], werkzeug:"simulator", a:function(){ var m=SIM_MODI, v=[m.kurz,m.klausur,m.marathon].map(function(x){ return x.label+' ('+x.n+' Fragen, '+x.min+' Min)'; });
+     return 'Klausur → '+WERKZEUG.simulator[0]+'. Ohne Komplettpaket läuft eine Demo mit '+m.demo.n+' Fragen. Mit Komplettpaket gibt es '+v.slice(0,-1).join(", ")+' und '+v[v.length-1]+'.'; }}
+];
+function hcAntwort(f){
+  var t=f.toLowerCase(), best=null, bp=0;
+  HC_KATALOG.forEach(function(k, i){
+    if(k.werkzeug && !(P && P.werkzeuge && P.werkzeuge[k.werkzeug])) return;          /* Fach ohne dieses Werkzeug (z. B. OMIK) */
+    if(k.nurKauf && !(P && P.kauflinks && !P.konto_schaltet_alles_frei)) return;     /* Fach ohne Kauf: keine Preise nennen */
+    var p=0; k.w.forEach(function(w){ var x=w.split(":"), g=+(x[1]||1); if(t.indexOf(x[0])>=0) p+=x[0].length*g; });
+    (k.paar||[]).forEach(function(pr){ if(pr.every(function(w){ return t.indexOf(w)>=0; })) p+=40; });   /* Objekt + Verb schlägt Einzelwort */
+    if(p>bp){ bp=p; best=i; } });
+  return best;
+}
+function hcTeam(v){
+  return '<div class="hc-knoepfe" style="margin-top:10px"><a href="mailto:'+KONTAKT.mail+'?subject='+encodeURIComponent("Frage zum Klausur-Checker"+(P?" ("+P.kuerzel+")":""))+'&body='+encodeURIComponent(v)+'">'+ic("mail",16)+' E-Mail</a><a href="https://wa.me/'+KONTAKT.wa+'?text='+encodeURIComponent(v)+'" target="_blank" rel="noopener">'+ic("blase",16)+' WhatsApp</a></div>';
+}
+function hcBlasen(e, i){
+  var h='<div class="blase ich">'+esc(e.f)+'</div>';
+  if(e.k===null || e.k===undefined) return h+'<div class="blase sie"><span class="hc-von">Klausur-Checker</span>Dazu habe ich keine sichere Antwort. Schick deine Frage direkt an unser Team, wir antworten dir persönlich.'+hcTeam(e.f)+'</div>';
+  var k=HC_KATALOG[e.k];
+  h+='<div class="blase sie"><span class="hc-von">Klausur-Checker</span>'+(typeof k.a==="function"?k.a():k.a)+(k.knopf?'<div style="margin-top:10px"><button class="pill neben hc-kauf" style="height:40px;font-size:14px">'+k.knopf[0]+'</button></div>':'')+(k.team?hcTeam(e.f):'');
+  if(!k.team) h+= e.hilf==="ja" ? '<p class="hc-frage">Danke für die Rückmeldung.</p>' : e.hilf==="nein" ? '<p class="hc-frage">Dann frag unser Team:</p>'+hcTeam(e.f)
+     : '<p class="hc-frage">Hat dir das geholfen? <button data-hilf="ja" data-i="'+i+'">Ja</button> <button data-hilf="nein" data-i="'+i+'">Nein, Team fragen</button></p>';
+  return h+'</div>';
+}
+function hcZeichnen(){
+  var V=Speicher.lesen("hilfe-v1", []), vl=$("hcVerlauf"); if(!vl) return;
+  vl.innerHTML = V.length ? '<p class="hc-trenner">Dein Verlauf · gespeichert auf diesem Gerät</p>'+V.map(hcBlasen).join("") : '';
+  vl.querySelectorAll("[data-hilf]").forEach(function(b){ b.onclick=function(){ var V2=Speicher.lesen("hilfe-v1", []); V2[+b.dataset.i].hilf=b.dataset.hilf; Speicher.schreiben("hilfe-v1", V2); hcZeichnen(); }; });
+  vl.querySelectorAll(".hc-kauf").forEach(function(b){ b.onclick=function(){ kaufBlatt(null); }; });
+}
 RENDER.hilfe = function(){
-  var h='<div class="uk"><button class="zurueck" id="hZ">'+ic("zurueck",18,2.2)+' Profil</button><h1>Hilfe und Kontakt</h1></div>'+
-    '<div class="hc-knoepfe"><a href="mailto:info@klausurchecker.de?subject='+encodeURIComponent("Frage zum Klausur-Checker ("+(P?P.kuerzel:"")+")")+'">'+ic("mail",18)+' E-Mail</a><a href="https://wa.me/4915204709375" target="_blank" rel="noopener">'+ic("blase",18)+' WhatsApp</a></div>'+
-    '<p class="leise" style="text-align:center;font-size:12.5px;line-height:1.45;margin:12px 10px 18px">Schreib uns deine Frage. Wir antworten persönlich, meist noch am selben Tag.</p><div id="hcVerlauf"></div>';
-  $("s-hilfe").innerHTML=h; $("hZ").onclick=function(){ zeige("profil"); };
+  var h=unterKopf("hZ", "profil", "Hilfe und Kontakt")+
+    '<div class="hc-knoepfe"><a href="mailto:'+KONTAKT.mail+'?subject='+encodeURIComponent("Frage zum Klausur-Checker ("+(P?P.kuerzel:"")+")")+'">'+ic("mail",18)+' E-Mail</a><a href="https://wa.me/'+KONTAKT.wa+'" target="_blank" rel="noopener">'+ic("blase",18)+' WhatsApp</a></div>'+
+    '<p class="leise" style="text-align:center;font-size:12.5px;line-height:1.45;margin:12px 10px 18px">Frag hier: Zu Bedienung, Konto und Preisen antwortet die App sofort. Alles andere geht mit einem Tipp an unser Team.</p><div id="hcVerlauf"></div>';
+  $("s-hilfe").innerHTML=h; unterBinden("hZ", "profil");
+  hcZeichnen();
 };
+/* Bewertung B5 R4: echte Höhe der Frage-Eingabe für den unteren Abstand der Hilfe */
+(function(){ var e=$("hcEingabe"); if(!e || !window.ResizeObserver) return;
+  new ResizeObserver(function(){ if(e.offsetHeight) root.style.setProperty("--eingabe-h", e.offsetHeight+"px"); }).observe(e); })();
 $("hcEingabe").addEventListener("submit", function(e){
   e.preventDefault(); var v=$("hcText").value.trim(); if(!v) return;
-  var vl=$("hcVerlauf"); vl.insertAdjacentHTML("beforeend", '<div class="blase ich">'+esc(v)+'</div><div class="blase sie"><b>Wohin soll deine Frage?</b><div class="hc-knoepfe" style="margin-top:10px"><a href="mailto:info@klausurchecker.de?subject='+encodeURIComponent("Frage zum Klausur-Checker")+'&body='+encodeURIComponent(v)+'">'+ic("mail",16)+' E-Mail</a><a href="https://wa.me/4915204709375?text='+encodeURIComponent(v)+'" target="_blank" rel="noopener">'+ic("blase",16)+' WhatsApp</a></div></div>');
-  $("hcText").value="";
+  var V=Speicher.lesen("hilfe-v1", []); V.push({f:v.slice(0,500), k:hcAntwort(v), z:Date.now()}); if(V.length>30) V=V.slice(-30);
+  Speicher.schreiben("hilfe-v1", V); $("hcText").value=""; hcZeichnen();
+  var l=$("hcVerlauf").lastElementChild; if(l) l.scrollIntoView({block:"end", behavior:STILL?"auto":"smooth"});
 });
 
 /* ================= Start ================= */
@@ -1059,8 +1466,19 @@ function start(){
       danach();
     }).catch(fehler);
   });
+  /* Bewertung D3 R4: Werkzeuge nach dem Start in einer ruhigen Sekunde vorladen (nicht auf dem Startweg) */
+  setTimeout(function(){ (window.requestIdleCallback || function(f){ f(); })(function(){ werkzeugeLaden().catch(function(){}); }); }, 2500);
 }
-function fehler(e){ console.error(e); document.querySelector(".app").insertAdjacentHTML("afterbegin", '<div class="k3" role="alert" style="margin:20px;padding:18px"><b>Das Fach konnte nicht geladen werden.</b><p class="leise" style="margin-top:6px">'+esc(e.message)+'</p></div>'); }
+/* Fehler beim Laden (Bewertung D7, 19.12.2026): kein technischer Text, sondern was los ist und was man tun kann */
+function fehler(e){ console.error(e);
+  var offline = navigator.onLine===false;
+  var alt=document.getElementById("ladeFehler"); if(alt) alt.remove();
+  document.querySelector(".app").insertAdjacentHTML("afterbegin", '<div class="k3" id="ladeFehler" role="alert" style="margin:20px;padding:18px"><b>Das Fach konnte nicht geladen werden.</b>'+
+    '<p class="leise" style="margin-top:6px;line-height:1.5">'+(offline?"Du bist gerade offline. Sobald du wieder Netz hast, tipp auf „Neu laden“.":"Meist liegt es an einer kurzen Verbindungsstörung. Lade die Seite neu. Hilft das nicht, schreib uns kurz.")+'</p>'+
+    '<div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap"><button class="pill haupt" style="width:auto;height:46px" onclick="location.reload()">Neu laden</button>'+
+    '<a class="pill neben" style="width:auto;height:46px;text-decoration:none" href="mailto:'+KONTAKT.mail+'?subject='+encodeURIComponent("Fach lädt nicht")+'">Team schreiben</a></div></div>'); }
 
+/* Offline-Rückfall (D1): nur über https oder localhost, Fehler bleiben folgenlos */
+if("serviceWorker" in navigator && (location.protocol==="https:" || location.hostname==="localhost")) window.addEventListener("load", function(){ navigator.serviceWorker.register("sw.js").catch(function(e){ console.warn("KC: Offline-Rückfall nicht aktiv", e); }); });
 start();
 })();

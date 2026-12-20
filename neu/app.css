@@ -1,7 +1,7 @@
 /* Klausur-Checker Web-App · Stufe 1 · Farben, Schrift und Maße aus 10_PROJEKTE/Klausurchecker/DESIGN.md (canonical 17.12.2026) */
 :root{
   --bg:#F4F6F3; --fl:#FFFFFF; --fl2:#EAEFEA; --ink:#101512; --leise:#4A554F; --akz:#066A4A; --akzT:#FFFFFF;
-  --chip:#D9F4E6; --chipT:#064E37; --richtig:#066A4A; --richtigBg:#DDF5E9; --falsch:#B3261E; --falschBg:#FCE8E6;
+  --chip:#EAEFEA; --chipT:#066A4A; --richtig:#066A4A; --richtigBg:#EEF2EF; --falsch:#B3261E; --falschBg:#FCE8E6;
   --linie:#D5DDD7; --spur:#C9D3CC; --glas:rgba(255,255,255,.58); --glasR:rgba(16,21,18,.12);
   --kugel-fg:#1E2321; --kugel-schatten:rgba(0,0,0,.16); --akz-rgb:6,106,74;
   --kopf:'Inter Tight',system-ui,sans-serif; --text:'Inter',system-ui,-apple-system,sans-serif;
@@ -9,7 +9,7 @@
 }
 :root[data-theme="dark"]{
   --bg:#0B100D; --fl:#141B17; --fl2:#1C2520; --ink:#EDF3EF; --leise:#A5B2AA; --akz:#3EE59A; --akzT:#05140C;
-  --chip:#163326; --chipT:#9FF2C9; --richtig:#3EE59A; --richtigBg:#123224; --falsch:#FF8A80; --falschBg:#3A1714;
+  --chip:#1C2520; --chipT:#3EE59A; --richtig:#3EE59A; --richtigBg:#18201B; --falsch:#FF8A80; --falschBg:#3A1714;
   --linie:#2A352F; --spur:#2E3A33; --glas:rgba(30,40,34,.52); --glasR:rgba(255,255,255,.14);
   --kugel-fg:#E9EEEB; --kugel-schatten:rgba(0,0,0,.55); --akz-rgb:62,229,154;
   color-scheme:dark;
@@ -242,21 +242,21 @@ body[data-ohne-leiste] .glasleiste{display:none}
 .kc-inhalt{
   --bg:var(--bgx,#F4F6F3); --bg-2:#EAEFEA; --surface:#FFFFFF; --surface-2:#EAEFEA; --line:#D5DDD7; --line-2:#E4EAE5; --hair:#D5DDD7; --edge:none;
   --text:#101512; --text-2:#4A554F; --text-3:#5F6B64; --silver:#C9D3CC; --silver-btn:#EAEFEA; --logo-ink:#101512;
-  --accent:#066A4A; --accent-2:#0A8A60; --accent-deep:#064E37; --glow:rgba(6,106,74,.14);
-  --done:#066A4A; --done-bg:#DDF5E9; --wrong:#B3261E; --wrong-bg:#FCE8E6;
+  --accent:#066A4A; --accent-2:#066A4A; --accent-deep:#066A4A; --glow:rgba(6,106,74,.14);
+  --done:#066A4A; --done-bg:#EEF2EF; --wrong:#B3261E; --wrong-bg:#FCE8E6;
   --sh-1:none; --sh-2:0 6px 18px rgba(16,21,18,.06); --sh-3:0 14px 34px rgba(16,21,18,.12);
   --premium:#101512; --premium-2:#1C2520; --premium-line:rgba(201,211,204,.3); --premium-ink:#EDF3EF; --premium-ink2:#A5B2AA;
-  --kauf:#066A4A; --kauf-2:#064E37;
+  --kauf:#066A4A; --kauf-2:#066A4A;
   --serif:'Inter Tight',system-ui,sans-serif; --sans:'Inter',system-ui,sans-serif; --app:480px;
   font-family:var(--sans);color:var(--text)
 }
 :root[data-theme="dark"] .kc-inhalt{
   --bg-2:#141B17; --surface:#141B17; --surface-2:#1C2520; --line:#2A352F; --line-2:#222C26; --hair:#2A352F;
   --text:#EDF3EF; --text-2:#A5B2AA; --text-3:#8A978F; --silver:#3A463F; --silver-btn:#1C2520; --logo-ink:#EDF3EF;
-  --accent:#3EE59A; --accent-2:#6FF0B4; --accent-deep:#9FF2C9; --glow:rgba(62,229,154,.18);
-  --done:#3EE59A; --done-bg:#123224; --wrong:#FF8A80; --wrong-bg:#3A1714;
+  --accent:#3EE59A; --accent-2:#3EE59A; --accent-deep:#3EE59A; --glow:rgba(62,229,154,.18);
+  --done:#3EE59A; --done-bg:#18201B; --wrong:#FF8A80; --wrong-bg:#3A1714;
   --sh-2:0 6px 18px rgba(0,0,0,.4); --sh-3:0 14px 34px rgba(0,0,0,.5);
-  --premium:#1C2520; --premium-2:#222C26; --premium-ink:#EDF3EF; --premium-ink2:#A5B2AA; --kauf:#3EE59A; --kauf-2:#9FF2C9
+  --premium:#1C2520; --premium-2:#222C26; --premium-ink:#EDF3EF; --premium-ink2:#A5B2AA; --kauf:#3EE59A; --kauf-2:#3EE59A
 }
 
 .glasleiste .seiten-marke{display:none}
@@ -406,3 +406,122 @@ body[data-sim-lauf] #wzKopf{display:none}
 /* Kugel-Seiten mindestens so hoch wie der Bildschirm: sonst schneidet overflow:hidden die untere Kugel an der Inhaltskante ab (iPhone, Klausur-Übersicht 19.12.) */
 #s-wdh,#s-werkzeug,#s-profil,#s-start,#s-klausur{min-height:100vh;min-height:100dvh}
 @media print{.p-bg{display:none!important}}
+/* Wiederholen-Leiste (Simon 19.12.): falsch beantwortet = rot, aktuelle Karte markiert */
+.seg i.falsch{background:var(--falsch)}
+.seg i.jetzt{background:var(--leise);opacity:.55}
+/* Simulator-Auswertung (Simon 19.12.): ein Grün – Punkte voll in der Akzentfarbe statt dunkler Tönung, mit Haken bzw. X */
+#s-werkzeug .kc-inhalt #screen-simulator .sim-item.ok .sim-ic{background:var(--akz);color:var(--akzT)}
+#s-werkzeug .kc-inhalt #screen-simulator .sim-item.bad .sim-ic{background:var(--falsch);color:#fff}
+#s-werkzeug .kc-inhalt #screen-simulator .sim-item .sim-ic svg{width:12px;height:12px}
+:root[data-theme="dark"] #s-werkzeug .kc-inhalt #screen-simulator .sim-item.bad .sim-ic{color:#05140C}
+/* Runde 4 P3 A (Simon 19.12.2026, grün): ein Grün, Flächen neutral — Werte oben in :root und .kc-inhalt */
+/* Druck/PDF: kein Vorschau-Band, weißer Grund */
+@media print{.vorschau-band{display:none!important}html,body{background:#fff!important}}
+
+/* Runde 4 P1 C (Simon 19.12.2026): Bereitschafts-Zeile + Weiter-Karte mit Fach-Kugel */
+.k3.bereit{display:flex;align-items:center;gap:14px;padding:12px 16px;text-align:left;width:100%;grid-column:1/-1}
+.bereit .ring-k{position:relative;width:58px;height:58px;flex:none}
+.bereit .ring-k svg{transform:rotate(-90deg)}
+.bereit .ring-k b{position:absolute;inset:0;display:grid;place-items:center;font:700 14px/1 var(--kopf);color:var(--ink)}
+.bereit .t{flex:1;min-width:0}.bereit .t b{display:block;font:700 15.5px/1.2 var(--kopf);color:var(--ink)}
+.bereit .t .leise{display:block;font-size:12.5px;margin-top:3px}
+.weiter.mit-bild{position:relative;overflow:hidden;cursor:pointer}
+.weiter.mit-bild>*{position:relative;z-index:1}
+.weiter .w-bild{position:absolute!important;right:16px;top:16px;z-index:0;pointer-events:none}
+.weiter.mit-bild .ti{max-width:calc(100% - 86px);hyphens:manual;-webkit-hyphens:manual}
+.weiter .w-rest{font:600 13px/1.3 var(--text);opacity:.8;margin:6px 0 0}
+.weiter .w-knoepfe{display:flex;align-items:center;gap:10px;margin-top:14px}
+.weiter .w-knoepfe .pill{flex:1;margin:0!important}
+.weiter .w-hoer{width:54px;height:54px;border-radius:50%;display:grid;place-items:center;align-content:center;gap:0;background:#05140C;color:#3EE59A;flex:none;box-shadow:0 6px 16px rgba(0,0,0,.25);border:0;position:relative}
+.weiter .w-hoer small{position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);font:600 11px/1 var(--text);color:inherit;white-space:nowrap}
+:root:not([data-theme="dark"]) .weiter .w-hoer{background:#FFFFFF;color:#066A4A}
+/* Runde 4 P4 A: Kaufkarte mit Vorteilsliste, Teilen-Symbol */
+#screen-simulator .sim-vorteile{list-style:none;padding:0;margin:10px 0 4px;display:grid;gap:9px}
+#screen-simulator .sim-vorteile li{display:flex;gap:9px;align-items:flex-start;font-size:14.5px;line-height:1.4}
+#screen-simulator .sim-vorteile li svg{flex:none;width:20px;height:20px;padding:3px;border-radius:50%;background:var(--akz);color:var(--akzT);margin-top:1px}
+#screen-simulator #simShare,#screen-simulator #simChangeMode{display:flex;align-items:center;justify-content:center;gap:8px}
+
+/* Runde 4 P5 A: Konto-Seite */
+.konto-kopf{display:flex;flex-direction:column;align-items:center;gap:4px;margin:8px 0 6px;text-align:center}
+.konto-kopf b{font:600 18px/1.25 var(--kopf);margin-top:8px}
+.konto-kopf .leise{font-size:13.5px}
+.ava.gross{width:72px;height:72px;font-size:24px}
+.k-loeschen{display:block;margin:16px auto 8px;background:none;border:0;color:var(--falsch);font:600 14.5px/1 var(--text);padding:10px}
+
+/* Runde 4 P6 A: Hilfe-Chat mit Verlauf */
+.hc-trenner{text-align:center;font:600 11.5px/1.3 var(--text);letter-spacing:.04em;text-transform:uppercase;color:var(--leise);margin:6px 0 12px}
+.blase .hc-von{display:block;font:700 11px/1 var(--text);letter-spacing:.06em;text-transform:uppercase;color:var(--akz);margin-bottom:6px}
+.hc-frage{margin-top:12px;font-size:13.5px;color:var(--leise);display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.hc-frage button{border:1px solid var(--linie);background:var(--fl);color:var(--ink);border-radius:14px;padding:6px 12px;font:600 13px/1 var(--text)}
+
+/* Runde 4 P2: Hörbuch-Spieler (groß), Mini-Leiste, Chip in der Lektion */
+.hoer-chip{margin:4px 0 14px;border:0;cursor:pointer}
+#hoerVoll{position:fixed;inset:0;z-index:90;background:var(--bg);overflow:auto;padding:calc(env(safe-area-inset-top) + 10px) 22px calc(env(safe-area-inset-bottom) + 24px);transform:translateY(100%);transition:transform .32s cubic-bezier(.2,.8,.2,1);visibility:hidden}
+#hoerVoll.an{transform:none;visibility:visible}
+#hoerVoll>*{max-width:460px;margin-left:auto;margin-right:auto}
+.hv-kopf{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.hv-cover{aspect-ratio:1/1;max-width:280px!important;border-radius:26px;display:grid;place-items:center;background:radial-gradient(circle at 30% 25%,#2FA673,#0D4A31 70%);box-shadow:0 24px 50px rgba(0,0,0,.3);margin-bottom:22px}
+.hv-titel{font:700 24px/1.15 var(--kopf);letter-spacing:-.02em;text-align:center;margin:6px 0 18px;hyphens:manual}
+.hv-text{font-size:17px;line-height:1.6;margin:0 auto 18px;max-height:34vh;overflow:auto}
+.hv-text .war{color:var(--leise)}.hv-text .jetzt{color:var(--akz);font-weight:600}
+.hv-zeit{display:grid;grid-template-columns:1fr 1fr;gap:6px 0;font:600 12.5px/1 var(--text);color:var(--leise);margin-bottom:18px}
+.hv-zeit input{grid-column:1/-1;width:100%;accent-color:var(--akz)}
+.hv-zeit span:last-child{text-align:right}
+.hv-knoepfe{display:flex;align-items:center;justify-content:center;gap:34px;margin-bottom:18px}
+.hv-play{width:70px;height:70px;border-radius:50%;border:0;background:var(--akz);color:var(--akzT);display:grid;place-items:center}
+.hv-knoepfe button:disabled{opacity:.45}
+.hv-chips{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.hv-chips button,.hv-modus button{border:1px solid var(--linie);background:var(--fl);color:var(--ink);border-radius:16px;padding:9px 13px;font:600 13px/1 var(--text)}
+.hv-chips button.an{color:var(--akz);border-color:var(--akz)}
+.hv-modus{display:flex;justify-content:center;gap:6px}
+.hv-modus button.an{background:var(--akz);color:var(--akzT);border-color:var(--akz)}
+#hoerMini{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 92px);z-index:60;display:none;align-items:center;gap:10px;padding:9px 10px 12px 10px;border-radius:18px;background:var(--fl);border:1px solid var(--glasR);box-shadow:0 10px 30px rgba(0,0,0,.3);max-width:520px;margin:0 auto}
+#hoerMini.an{display:flex}
+body[data-screen="lektion"] #hoerMini{bottom:calc(env(safe-area-inset-bottom) + 96px)}
+#hoerMini .hm-auf{flex:1;min-width:0;display:flex;align-items:center;gap:10px;background:none;border:0;text-align:left;color:var(--ink)}
+#hoerMini .hm-cv{width:44px;height:44px;border-radius:10px;flex:none;display:grid;place-items:center;background:radial-gradient(circle at 30% 25%,#2FA673,#0D4A31 75%)}
+#hoerMini .hm-tx{min-width:0}#hoerMini .hm-tx b{display:block;font:600 14px/1.25 var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hoerMini .hm-tx span{display:block;font:500 12px/1.3 var(--text);color:var(--leise);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hoerMini .hm-pp{width:40px;height:40px;border-radius:50%;border:0;display:grid;place-items:center;background:var(--akz);color:var(--akzT);flex:none}
+#hoerMini .hm-pp:disabled{opacity:.5}
+#hoerMini .hm-bar{position:absolute;left:14px;right:14px;bottom:5px;height:3px;border-radius:2px;background:var(--linie)}
+#hoerMini .hm-bar i{display:block;height:100%;border-radius:2px;background:var(--akz)}
+.weiter .w-hoer small{color:var(--akzT);opacity:.85}
+body[data-hoer] .screen{padding-bottom:210px}
+@media (min-width:900px){ body[data-hoer] .screen{padding-bottom:120px} }
+@media (min-width:900px){ #hoerMini{bottom:20px} }
+/* Bewertung 19.12.2026 (B6, B7): weicher Bildschirmwechsel und spürbares Antippen. Bei „Bewegung reduzieren“ greift oben die Abschaltung. */
+@keyframes kc-ein{from{opacity:0}to{opacity:1}}
+.screen.an{animation:kc-ein .24s cubic-bezier(.2,.8,.2,1)}
+button,.pill,.zeile,.k3[role=button],a.pill{transition:transform .12s ease,filter .12s ease,background-color .15s ease}
+button:active:not(:disabled),.pill:active,.k3[role=button]:active,a.pill:active{transform:scale(.97);filter:brightness(.96)}
+.zeile:active:not(:disabled){transform:none;background:var(--fl2)}
+.tab:active{transform:scale(.94)}
+/* Bewertung A7: Datumsfeld für den eigenen Klausurtermin */
+input.sa-zahl[type=date]{min-height:50px}
+/* Bewertung A2: Kurz geprüft am Ende eines Abschnitts */
+.abruf{padding:18px 16px 10px;margin:22px 0 6px;border-radius:22px}
+.abruf .cap{display:block;color:var(--akz);margin-bottom:8px;font-size:11.5px;letter-spacing:.08em}
+.abruf .stamm{font:600 16px/1.4 var(--text);margin:0 0 12px}
+.abruf .abruf-fb .erkl{margin:4px 0 8px}
+/* Bewertung B6: gerichteter Wechsel. Bewegt werden nur die Inhalte, nie der Bildschirm selbst (sonst springen feste Leisten);
+   der Werkzeug-Bildschirm bleibt beim Einblenden, weil die Simulator-Leiste in ihm fest steht. */
+@keyframes kc-vor{from{transform:translateX(22px);opacity:0}to{transform:none;opacity:1}}
+@keyframes kc-zur{from{transform:translateX(-22px);opacity:0}to{transform:none;opacity:1}}
+.screen.an[data-richtung=vor]:not(#s-werkzeug) > :not(.p-bg){animation:kc-vor .28s cubic-bezier(.2,.8,.2,1)}
+.screen.an[data-richtung=zurueck]:not(#s-werkzeug) > :not(.p-bg){animation:kc-zur .28s cubic-bezier(.2,.8,.2,1)}
+/* Bewertung B8: Auf großen Bildschirmen bekommen Übersichtsseiten mehr Breite; Lesetexte (Lektion, Hilfe, Wiederholen) bleiben schmal */
+@media (min-width:1300px){
+  #s-start,#s-klausur,#s-profil,#s-konto{max-width:1080px}
+  #s-start .start-raster{grid-template-columns:1.4fr 1fr 1fr 1fr}
+}
+
+/* Bewertung B5 R4 (20.12.2026): Die feste Frage-Eingabe der Hilfe verdeckt nie die letzte Antwort. Abstand = echte Höhe der
+   Eingabe (--eingabe-h, gemessen in app.js) + Safe Area; dahinter blendet eine Fläche den Text weich aus. */
+#s-hilfe{padding-bottom:calc(var(--eingabe-h,56px) + env(safe-area-inset-bottom) + 48px)}
+#s-hilfe .blase{scroll-margin-bottom:calc(var(--eingabe-h,56px) + env(safe-area-inset-bottom) + 30px)}
+body[data-screen=hilfe]::before{content:"";position:fixed;left:0;right:0;bottom:0;height:calc(var(--eingabe-h,56px) + env(safe-area-inset-bottom) + 30px);
+  background:linear-gradient(to bottom,rgba(244,246,243,0),var(--bg) 45%);z-index:39;pointer-events:none}
+:root[data-theme="dark"] body[data-screen=hilfe]::before{background:linear-gradient(to bottom,rgba(11,16,13,0),var(--bg) 45%)}
+/* Bewertung D8 R4 (Fokus): Überschriften, die nach einem Wechsel den Fokus bekommen, zeigen keinen Rahmen */
+.screen h1[tabindex="-1"]:focus,.screen h2[tabindex="-1"]:focus,.screen[tabindex="-1"]:focus{outline:none}

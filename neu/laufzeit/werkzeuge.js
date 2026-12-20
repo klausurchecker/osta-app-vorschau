@@ -44,12 +44,7 @@ window.KC_WERKZEUG_simCore=function(){
   }
 
   /* ================= Modi ================= */
-  var MODES = {
-    kurz:     {key:"kurz",     label:"Kurz",     n:10, min:15},
-    klausur:  {key:"klausur",  label:"Klausur",  n:20, min:40, def:true},
-    marathon: {key:"marathon", label:"Marathon", n:30, min:60},
-    demo:     {key:"demo",     label:"Demo",     n:3,  min:0}
-  };
+  var MODES = window.KC_SIM_MODI;   /* eine Quelle: app.js SIM_MODI (Bewertung D9 R4) */
 
   /* ================= Fragenbanken einlesen ================= */
   function getBanks(){
@@ -159,7 +154,7 @@ window.KC_WERKZEUG_simCore=function(){
       html += "<div class='drei'><div class='glas'><b>" + MODES.demo.n + "</b><small>Fragen</small></div><div class='glas'><b>" + kap + "</b><small>Kapitel</small></div>" +
         "<div class='glas'><b>ohne</b><small>Zeitdruck</small></div></div>" +
         "<button type='button' class='pill haupt' id='simDemoStart'>Demo starten " + ic("pfeil", 20, 2.2) + "</button>" +
-        "<p class='leise' style='font-size:13.5px;margin-top:14px'>Kurz-, Klausur- und Marathon-Modus gibt es im Komplettpaket.</p>";
+        "<p class='leise' style='font-size:13.5px;margin-top:14px'>" + [MODES.kurz, MODES.klausur].map(function(m){ return m.label + "-"; }).join(", ") + " und " + MODES.marathon.label + "-Modus gibt es im Komplettpaket.</p>";
     }
     simWrap.innerHTML = html + "</div>";
   }
@@ -355,15 +350,17 @@ window.KC_WERKZEUG_simCore=function(){
     html += "</div>";
 
     html += "<div class='sim-actions'>" +
-      "<button type='button' class='btn btn-silver btn-block' id='simShare'>Ergebnis teilen</button>" +
+      "<button type='button' class='btn btn-silver btn-block' id='simShare'>" + window.KC_IC("teilen", 18, 2) + " Ergebnis teilen</button>" + /* HUELLE Runde 4 */
       "<button type='button' class='btn btn-primary btn-block' id='simRepeat'>Nochmal &uuml;ben</button>" +
-      "<button type='button' class='btn btn-ghost btn-sm btn-block' id='simChangeMode'>Anderen Modus w&auml;hlen</button></div>";
+      "<button type='button' class='btn btn-ghost btn-sm btn-block' id='simChangeMode' style='flex-direction:column;gap:3px'><span>Anderen Modus w&auml;hlen</span><small style='font-weight:500;opacity:.75'>" + (computeFull() ? [MODES.kurz, MODES.klausur, MODES.marathon].map(function(m){ return m.label; }).join(" &middot; ") : MODES.demo.label + " &middot; weitere Modi im Komplettpaket") + "</small></button></div>";
 
     if(!computeFull()){
-      html += "<div class='sim-card sim-buy-card' style='margin-top:14px'><h3>Der vollst&auml;ndige Simulator geh&ouml;rt zum Komplettpaket</h3>" +
-        "<p>Alle Kapitel gemischt, mit echtem Zeitdruck und Marathon-Modus &ndash; im Komplettpaket freigeschaltet.</p>";
+      html += "<div class='sim-card sim-buy-card' style='margin-top:14px'><h3>Die echte Probeklausur gibt es im Komplettpaket</h3>" +
+        "<p>Die Demo zeigt dir " + MODES.demo.n + " Fragen. Im Komplettpaket &uuml;bst du wie am Pr&uuml;fungstag:</p><ul class='sim-vorteile'>" +
+        [MODES.klausur, MODES.kurz, MODES.marathon].map(function(m){ return "<li>" + window.KC_IC("haken", 16, 2.6) + "<span><b>" + m.label + "-Modus:</b> " + m.n + " Fragen aus allen Kapiteln in " + m.min + " Minuten</span></li>"; }).join("") +
+        "<li>" + window.KC_IC("haken", 16, 2.6) + "<span>Dazu alle Kapitel in der App, das Workbook mit allen Handouts und die Live-Q&amp;A</span></li></ul>";
       if(typeof window.BK_SIM_BUY === "function"){
-        html += "<button type='button' class='btn btn-primary btn-block' id='simBuy' style='margin-top:10px'>Komplettpaket ansehen</button>";
+        html += "<button type='button' class='btn btn-primary btn-block' id='simBuy' style='margin-top:10px'>Komplettpaket ansehen" + (window.KC_PREIS && window.KC_PREIS.paket ? " &middot; " + window.KC_PREIS.paket.replace(" ", "&nbsp;") : "") + "</button>";
       }
       html += "</div>";
     }
@@ -375,8 +372,10 @@ window.KC_WERKZEUG_simCore=function(){
   function doShare(){
     if(!RUN) return;
     var url = (typeof window.BK_SIM_SHARE_URL === "string" && window.BK_SIM_SHARE_URL) ? window.BK_SIM_SHARE_URL : (location.origin + "/");
-    var text = "Ich hab gerade " + RUN.correctCount + "/" + RUN.total + " im Klausurchecker-Simulator geschafft 💪 " + url;
-    window.open("https://wa.me/?text=" + encodeURIComponent(text));
+    var text = "Ich hab gerade " + RUN.correctCount + "/" + RUN.total + " im Klausur-Checker-Simulator geschafft 💪";
+    /* Runde 4: iPhone-Teilen-Menü (WhatsApp, Nachrichten, Instagram, Mail …), sonst WhatsApp wie bisher */
+    if(navigator.share){ navigator.share({ text: text, url: url }).catch(function(){}); return; }
+    window.open("https://wa.me/?text=" + encodeURIComponent(text + " " + url));
   }
 
   /* ================= Events (einmalig, delegiert) ================= */
@@ -487,7 +486,7 @@ window.KC_WERKZEUG_planCore=function(){
   }
 
   function fmtSlot(start, end){
-    return WD[start.getDay()] + ' ' + pad2(start.getHours()) + ':' + pad2(start.getMinutes()) +
+    return WD[start.getDay()] + ' ' + pad2(start.getDate()) + '.' + pad2(start.getMonth() + 1) + '. · ' + pad2(start.getHours()) + ':' + pad2(start.getMinutes()) +
       '–' + pad2(end.getHours()) + ':' + pad2(end.getMinutes());
   }
 
@@ -508,11 +507,28 @@ window.KC_WERKZEUG_planCore=function(){
     return total;
   }
 
+  /* Bewertung A7 R4 (20.12.2026): Im Langmodus den Tagesdeckel in 5-Minuten-Schritten erhoehen, bis jedes Kapitel vollstaendig
+     vor der 48-Stunden-Grenze liegt. Reicht die Zeit gar nicht, steht der Rest sichtbar unter "optional". */
   function buildPlan(kapitelRaw, now, klausurDate){
+    var kcPlan = buildPlanEinmal(kapitelRaw, now, klausurDate, 0);
+    while(kcPlan.kcDeckel && kcPlan.optional.length > 0 && kcPlan.kcDeckel < 840){
+      kcPlan = buildPlanEinmal(kapitelRaw, now, klausurDate, kcPlan.kcDeckel + 5);
+    }
+    return kcPlan;
+  }
+  
+
+  function buildPlanEinmal(kapitelRaw, now, klausurDate, kcDeckelVorgabe){
     var deadline = new Date(klausurDate.getTime() - RESERVED_MS);
     var kapitel = (kapitelRaw || []).slice();
     kapitel.sort(function(a, b){ return (a.n || 0) - (b.n || 0); });
 
+    /* Bewertung A7 (19./20.12.2026): Bei mehr als 4 Tagen Vorlauf verteilt der Plan die Kapitel gleichmaessig (Tagesdeckel, mind. 40 Min),
+       endet spaetestens 48 Stunden vor der Klausur und legt keinen Kapitelteil unter 20 Minuten an. Kuerzerer Vorlauf: Notfallplan wie bisher. */
+    var kcTage = Math.floor((klausurDate.getTime() - now.getTime()) / 864e5), kcSumme = 0, kcTag = {};
+    for(var kcI = 0; kcI < kapitel.length; kcI++){ kcSumme += Math.max(0, kapitel[kcI].min || 0); }
+    var kcDeckel = kcDeckelVorgabe || (kcTage > 4 ? Math.max(40, Math.ceil(kcSumme / (kcTage - 2) / 5) * 5) : 0);
+    var kcFrist = kcDeckel ? new Date(klausurDate.getTime() - 48 * 3600000) : deadline;
     var cursor = clampWindow(roundUpMinutes(now, 5), WIN_START, WIN_END);
     var entries = [];
     var stopped = false;
@@ -528,11 +544,11 @@ window.KC_WERKZEUG_planCore=function(){
 
       while(remaining > 0){
         cursor = clampWindow(cursor, WIN_START, WIN_END);
-        if(cursor.getTime() >= deadline.getTime()){ stopped = true; break; }
+        if(cursor.getTime() >= kcFrist.getTime()){ stopped = true; break; }
 
         dayEnd = new Date(cursor.getTime());
         dayEnd.setHours(WIN_END, 0, 0, 0);
-        limit = Math.min(dayEnd.getTime(), deadline.getTime());
+        limit = Math.min(dayEnd.getTime(), kcFrist.getTime());
         availMin = Math.floor((limit - cursor.getTime()) / 60000);
 
         if(availMin < MIN_SLIVER){
@@ -540,7 +556,15 @@ window.KC_WERKZEUG_planCore=function(){
           continue;
         }
 
-        blockLen = Math.min(MAX_BLOCK, remaining, availMin);
+        if(kcDeckel){
+          var kcSchl = cursor.toDateString(), kcMax = Math.min(MAX_BLOCK, availMin, kcDeckel - (kcTag[kcSchl] || 0));
+          if(remaining <= kcMax){ blockLen = remaining; }
+          else if(kcMax < 20 || remaining - 20 < 20){ cursor = new Date(dayEnd.getTime()); continue; }
+          else { blockLen = remaining - kcMax < 20 ? remaining - 20 : kcMax; }
+          kcTag[kcSchl] = (kcTag[kcSchl] || 0) + blockLen;
+        } else {
+          blockLen = Math.min(MAX_BLOCK, remaining, availMin);
+        }
         start = new Date(cursor.getTime());
         end = new Date(start.getTime() + blockLen * 60000);
         part++;
@@ -558,6 +582,7 @@ window.KC_WERKZEUG_planCore=function(){
     }
 
     var optional = kapitel.slice(lastScheduledIndex + 1);
+    if(stopped && placed && remaining > 0){ optional.unshift({ n: kap.n, titel: kap.titel + ' (Rest ' + remaining + ' Min)', min: remaining }); }
 
     if(optional.length > 0){
       var vorabend = new Date(klausurDate.getTime());
@@ -574,7 +599,7 @@ window.KC_WERKZEUG_planCore=function(){
       simStart = clampWindow(simStart, WIN_START, WIN_END);
       var simEnd = new Date(simStart.getTime() + SIM_MIN * 60000);
       entries.push({
-        type: 'sim', id: 'sim', titel: 'Klausursimulator', start: simStart, end: simEnd, min: SIM_MIN
+        type: 'sim', id: 'sim', titel: window.KC_WERKZEUG.simulator[0], start: simStart, end: simEnd, min: SIM_MIN
       });
     }
 
@@ -585,7 +610,7 @@ window.KC_WERKZEUG_planCore=function(){
 
     entries.sort(function(a, b){ return a.start.getTime() - b.start.getTime(); });
 
-    return { entries: entries, optional: optional };
+    return { entries: entries, optional: optional, kcDeckel: kcDeckel };
   }
 
   function loadState(key){
@@ -622,7 +647,7 @@ window.KC_WERKZEUG_planCore=function(){
     var title = document.createElement('span');
     title.className = 'plan-title';
     var titleText = entry.titel;
-    if(entry.type === 'kapitel' && entry.mehrteilig){ titleText += ' – Teil'; }
+    if(entry.type === 'kapitel' && entry.mehrteilig){ titleText += ' – Teil ' + (entry.id.split('-')[1] || '') + (entry.teile ? ' von ' + entry.teile : ''); }
     title.textContent = titleText;
     main.appendChild(title);
     var sub = document.createElement('span');
@@ -635,7 +660,7 @@ window.KC_WERKZEUG_planCore=function(){
     btn.type = 'button';
     btn.className = 'plan-check';
     if(state[entry.id]){ btn.className += ' is-checked'; }
-    btn.textContent = '✓';
+    btn.innerHTML = window.KC_IC ? window.KC_IC("haken", 15, 3) : '✓';
     btn.setAttribute('aria-label', 'Erledigt: ' + entry.titel);
     btn.addEventListener('click', function(){
       var nowChecked = !state[entry.id];
@@ -660,6 +685,7 @@ window.KC_WERKZEUG_planCore=function(){
     var i;
     if(timeline){
       for(i = 0; i < plan.entries.length; i++){
+        if(plan.entries[i].type === 'kapitel'){ var kcN = plan.entries[i].n, kcZ = 0; for(var kcJ = 0; kcJ < plan.entries.length; kcJ++){ if(plan.entries[kcJ].type === 'kapitel' && plan.entries[kcJ].n === kcN){ kcZ++; } } plan.entries[i].teile = kcZ; }
         timeline.appendChild(renderEntry(plan.entries[i], state, storageKey));
       }
     }
@@ -690,9 +716,9 @@ window.KC_WERKZEUG_planCore=function(){
           lernMin += plan.entries[i].min;
         }
       }
-      honest.textContent = 'Ehrlich gerechnet: bis ' + WD[klausurDate.getDay()] + ' ' +
+      honest.textContent = 'Ehrlich gerechnet: bis ' + WD[klausurDate.getDay()] + ' ' + pad2(klausurDate.getDate()) + '.' + pad2(klausurDate.getMonth() + 1) + '. ' +
         pad2(klausurDate.getHours()) + ':' + pad2(klausurDate.getMinutes()) + ' bleiben ' +
-        Math.round(wachMin / 60) + ' h Wachzeit, davon realistisch ' + Math.round(lernMin / 60) + ' h Lernzeit.';
+        Math.round(wachMin / 60) + ' h Wachzeit, davon sind ' + Math.round(lernMin / 60) + ' h Lernzeit eingeplant.';
     }
   }
 
@@ -709,7 +735,7 @@ window.KC_WERKZEUG_planCore=function(){
       }
       var hours = Math.floor(diff / 3600000);
       var minutes = Math.floor((diff % 3600000) / 60000);
-      valueEl.textContent = 'noch ' + hours + ' h ' + minutes + ' min';
+      valueEl.textContent = hours >= 48 ? 'noch ' + Math.floor(hours / 24) + ' Tage ' + (hours % 24) + ' h' : 'noch ' + hours + ' h ' + minutes + ' min';
       if(diff < 12 * 3600000){
         valueEl.className = 'plan-cd-value is-urgent';
       }else{

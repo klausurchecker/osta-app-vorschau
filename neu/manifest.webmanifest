@@ -1,0 +1,11 @@
+{
+  "name": "Klausur-Checker",
+  "short_name": "Klausur-Checker",
+  "lang": "de",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F4F6F3",
+  "theme_color": "#F4F6F3",
+  "icons": []
+}

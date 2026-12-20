@@ -63,6 +63,32 @@ function lernMischen(server, lokal){
   Object.keys(ql).forEach(function(n){
     if(qs[n] && ql[n] && (ql[n].zeit || 0) > (qs[n].zeit || 0)){ out.quiz[n] = ql[n]; if(lokal.weak && n in lokal.weak) out.weak[n] = lokal.weak[n]; }
   });
+  /* Wiederholen (Bewertung 19.12.2026): Ein Thema, das auf dem Gerät nach dem letzten Konto-Stand geheilt wurde, darf beim
+     Abgleich nicht zurückkommen. Je Kapitel zählt der jüngere Stand der schwachen Themen (weakZeit). */
+  var ws = server.weakZeit || {}, wl = lokal.weakZeit || {};
+  out.weakZeit = {}; for(p in ws) out.weakZeit[p] = ws[p];
+  Object.keys(wl).forEach(function(n){
+    if((wl[n] || 0) > (ws[n] || 0) && lokal.weak && n in lokal.weak){ out.weak[n] = lokal.weak[n]; out.weakZeit[n] = wl[n]; }
+  });
+  /* Weitere Lernfelder (Bewertung D2, 19.12.2026), damit ein zweites Gerät an derselben Stelle weitermacht:
+     schritt = Lesestelle je Kapitel (die weitere gewinnt), stufe = Wiederholen-Stufe je Thema (die jüngere gewinnt, Feld t),
+     verlauf = letzte Testergebnisse (die längere Liste gewinnt). Alles im selben fortschritt-Objekt, keine neue Spalte. */
+  var ss = server.schritt || {}, sl = lokal.schritt || {};
+  out.schritt = {}; for(p in ss) out.schritt[p] = ss[p];
+  for(p in sl) if(!(p in out.schritt) || (+sl[p] || 0) > (+out.schritt[p] || 0)) out.schritt[p] = sl[p];
+  var ts = server.stufe || {}, tl = lokal.stufe || {};
+  out.stufe = {}; for(p in ts) out.stufe[p] = ts[p];
+  for(p in tl) if(!(p in out.stufe) || ((tl[p] && tl[p].t) || 0) > ((out.stufe[p] && out.stufe[p].t) || 0)) out.stufe[p] = tl[p];
+  /* Bewertung D2 R4 (20.12.2026): Neue Verlaufseinträge tragen ihre Zeit ({p, t}) und werden als Menge zusammengeführt,
+     damit bei gleich langen, verschiedenen Verläufen nichts verloren geht. Alte Einträge (reine Zahlen, ohne Herkunft)
+     lassen sich nicht verlustfrei mischen: Dort gilt weiter die längere Liste. Sie stehen vor den neuen. */
+  var vs = server.verlauf || [], vl = lokal.verlauf || [];
+  var zahl = function(x){ return typeof x === "number"; }, mitZeit = {}, vk;
+  vs.concat(vl).forEach(function(x){ if(x && typeof x === "object" && x.t) mitZeit[x.t + "|" + (x.i || x.p)] = x;   /* i = Eintrags-Kennung (Codex R5) */ });
+  var alteS = vs.filter(zahl), alteL = vl.filter(zahl);
+  var neue = []; for(vk in mitZeit) neue.push(mitZeit[vk]);
+  neue.sort(function(a, b){ return a.t - b.t; });
+  out.verlauf = (alteL.length >= alteS.length ? alteL : alteS).concat(neue).slice(-30);
   if(out.schemaVersion == null) out.schemaVersion = 1;
   if(lokal.zurueckgesetzt && !out.zurueckgesetzt) out.zurueckgesetzt = lokal.zurueckgesetzt;
   return out;
@@ -108,7 +134,7 @@ function lernLeeren(faecher){
   var marke = Date.now();
   return lesenAendernSchreiben(function(f){
     var geaendert = false;
-    (faecher || []).forEach(function(x){ if(f[x]){ f[x].done = {}; f[x].weak = {}; f[x].quiz = {}; f[x].zurueckgesetzt = Math.max(marke, (f[x].zurueckgesetzt || 0) + 1); geaendert = true; } });
+    (faecher || []).forEach(function(x){ if(!f[x]) f[x] = { schemaVersion:1 }; /* Bewertung D2 R2: Löschmarke auch ohne bisherigen Konto-Eintrag, sonst holt ein altes Gerät den Stand zurück */ if(f[x]){ f[x].done = {}; f[x].weak = {}; f[x].quiz = {}; f[x].weakZeit = {}; f[x].schritt = {}; f[x].stufe = {}; f[x].verlauf = []; f[x].zurueckgesetzt = Math.max(marke, (f[x].zurueckgesetzt || 0) + 1); geaendert = true; } });
     return { schreiben:geaendert, wert:null };
   });
 }
