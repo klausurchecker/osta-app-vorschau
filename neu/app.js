@@ -157,8 +157,18 @@ function zuFachAdresse(f){
   if(APP.faecher.indexOf(f)<0) APP.faecher.push(f);
   appSichern();
   var ziel = "?faecher="+encodeURIComponent(APP.faecher.join(","));
+  /* replace statt href (Simon 20.12.2026: 3 s schwarz beim Zurückwischen): Der Fachwechsel ist kein Schritt im Verlauf.
+     Mit href lag die Seite des alten Fachs dahinter, ein Zurückwischen lud sie komplett neu. */
+  var url = "https://"+f+".klausurchecker.de"+location.pathname+ziel;
   
-  location.href = "https://"+f+".klausurchecker.de"+location.pathname+ziel;
+  /* Erst zum ersten eigenen Verlaufseintrag zurück, dann ersetzen: so bleibt von der alten Fach-Seite nichts im Verlauf,
+     auch kein früherer Bildschirm, in den man später zurückwischen könnte (Test 20.12.: zweimal zurück landete im alten Fach) */
+  var weg = false; function geh(){ if(weg) return; weg = true; location.replace(url); }
+  if(POS > 0){
+    window.addEventListener("popstate", function einmal(){ window.removeEventListener("popstate", einmal); geh(); });
+    setTimeout(geh, 1500);   /* nur Rückfall, falls popstate ausbleibt (Codex 20.12.: 700 ms zu knapp für ein langsames iPhone) */
+    try { history.go(-POS); } catch(e){ geh(); }
+  } else geh();
 }
 
 /* ================= Konto-Schnittstelle =================
@@ -368,10 +378,15 @@ function unterKopf(id, ersatz, titel, rechts){
   return '<div class="uk"><button class="zurueck" id="'+id+'">'+ic("zurueck",18,2.2)+' '+BILDSCHIRM_NAME[rueckZiel(ersatz)]+'</button>'+(titel?'<h1>'+titel+'</h1>':'')+(rechts||'')+'</div>';
 }
 function unterBinden(id, ersatz){ var b=$(id); if(b) b.onclick=function(){ zurueck(ersatz); }; }
-/* Vom Homescreen geöffnet (eigenständig) gibt iOS keine Zurückwisch-Geste: dann übernimmt diese hier, vom linken Rand aus */
+/* Frühere eigene Zurückwisch-Geste für die Home-Bildschirm-App. Seit 20.12.2026 aus, weil iOS dort inzwischen selbst zurückwischt (Begründung unten) */
 (function(){
   var eigen = (navigator.standalone===true) || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
   if(!eigen) return;
+  /* Ausgeschaltet (20.12.2026): Die Home-Bildschirm-App bringt inzwischen ihr eigenes Zurückwischen mit (auf Simons iPhone mit iOS 27 beobachtet).
+     Beide zusammen gingen zwei Schritte zurück, bis in die Seite des vorigen Fachs: 3 s schwarz. Der Merker "kc-zurueck-system" galt nur je
+     Fach-Adresse und half nach einem Fachwechsel nicht. Die iOS-Version lässt sich nicht verlässlich lesen (Safari meldet ab iOS 26 eine
+     eingefrorene Version), deshalb ganz aus. Auf älteren Geräten bleibt der Zurück-Knopf oben links. */
+  return;
   /* Simon 20.12. am iPhone: Zurückwischen aus Hilfe/Impressum/AGB landete zwei Schritte zurück (Wiederholen statt Profil).
      Ursache: iOS bietet in der Home-Bildschirm-App inzwischen selbst ein Zurückwischen, diese Geste kam obendrauf.
      Jetzt: Löst das System während einer Wischbewegung selbst ein Zurück aus, macht diese Geste nichts und bleibt
@@ -677,16 +692,26 @@ RENDER.faecher = function(){
       else weg();
       return; }
     if(EB_BEARBEITEN) return;   /* Bearbeiten-Modus öffnet kein Fach (DESIGN.md Anhang C2) */
-    if(erst){ var i=gewaehlt.indexOf(f); if(i>=0) gewaehlt.splice(i,1); else gewaehlt.push(f); RENDER.faecher(); }
+    if(erst){ var i=gewaehlt.indexOf(f); if(i>=0) gewaehlt.splice(i,1); else gewaehlt.push(f); ebKarteSetzen(b, i<0); ebWeiterSetzen(); return; }   /* nur diese Karte ändern statt alles neu zu zeichnen: das Neuzeichnen ruckelte am iPhone (Simon 20.12.2026) */
     else fachAktivieren(f).then(function(){ zeige("start"); }).catch(fehler);
   }; });
   var bb=$("ebBearb"); if(bb) bb.onclick=function(){ EB_BEARBEITEN=!EB_BEARBEITEN; RENDER.faecher(); };
   var nn=$("ebNeu"); if(nn) nn.onclick=function(){ fachHinzufuegenBlatt(); };
-  var n = gewaehlt.length;
-  $("ebFuss").innerHTML = erst ? '<button class="pill haupt" id="ebWeiter"'+(n?"":" disabled")+'>'+(n?"Weiter mit "+n+(n===1?" Fach":" Fächern"):"Wähle mindestens ein Fach")+'</button>'
+  function ebKarteSetzen(k, an){
+    k.setAttribute("aria-pressed", an);
+    var alt = k.querySelector(".akt, .leise"), neu = document.createElement("span");
+    if(an){ neu.className="akt"; neu.textContent="Aktiviert"; } else { neu.className="leise"; neu.style.cssText="margin-top:auto;font:600 12px/1 var(--text)"; neu.textContent="Antippen"; }
+    if(alt) alt.replaceWith(neu);
+  }
+  function ebWeiterSetzen(){
+    var n = gewaehlt.length, w = $("ebWeiter");
+    w.disabled = !n; w.textContent = n ? "Weiter mit "+n+(n===1?" Fach":" Fächern") : "Wähle mindestens ein Fach";
+  }
+  $("ebFuss").innerHTML = erst ? '<button class="pill haupt" id="ebWeiter"></button>'
                                : '<button class="pill neben" id="ebWeiter">'+(EB_HER==="profil"?"Zurück zum Profil":"Zur Startseite")+'</button>';
+  if(erst) ebWeiterSetzen();
   $("ebWeiter").onclick = function(){
-    if(erst){ if(!n) return; if(ORT_FACH && gewaehlt.indexOf(ORT_FACH)>0){ gewaehlt.splice(gewaehlt.indexOf(ORT_FACH),1); gewaehlt.unshift(ORT_FACH); } APP.faecher=gewaehlt.slice(); APP.eingerichtet=true; delete APP._wahl; appSichern(); h2b(gewaehlt, function(){ fachAktivieren(gewaehlt[0]).then(function(){ zeige("start"); }).catch(fehler); }); }
+    if(erst){ var n = gewaehlt.length; if(!n) return; if(ORT_FACH && gewaehlt.indexOf(ORT_FACH)>0){ gewaehlt.splice(gewaehlt.indexOf(ORT_FACH),1); gewaehlt.unshift(ORT_FACH); } APP.faecher=gewaehlt.slice(); APP.eingerichtet=true; delete APP._wahl; appSichern(); h2b(gewaehlt, function(){ fachAktivieren(gewaehlt[0]).then(function(){ zeige("start"); }).catch(fehler); }); }
     else if(EB_HER==="profil") zurueck("profil");
     else zeige("start");
   };
