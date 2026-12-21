@@ -346,6 +346,11 @@ function zugangText(f, p){
 }
 
 /* ================= Router ================= */
+/* Gescrollt wird im body, nicht im Fenster (Simon 20.12.2026 am iPhone: Zurückwischen zu einem heruntergescrollten Bildschirm zeigte
+   schwarz). iOS zeigt beim Zurückwischen ein Standbild des vorigen Bildschirms; war das Fenster gescrollt, fehlte dieses Standbild.
+   Im Simulator nachgestellt: mit Scrollen im body erscheint das Standbild auch nach dem Scrollen. */
+function seiteY(){ return document.body.scrollTop || 0; }
+function seiteZu(y){ document.body.scrollTop = y; }
 var LEISTE = [["start","Start","start"],["pfad","Lernpfad","pfad"],["klausur","Klausur","klausur"],["wdh","Wiederholen","wdh"],["profil","Profil","ich"]];
 var AKTIV = null;
 /* Verlauf wie Firestarter (history.pushState, Simon 19.12.2026): Zurückwischen zeigt den vorigen Bildschirm.
@@ -355,20 +360,37 @@ function verlaufMerken(name, opt){
   if(name==="einstieg" || (name==="faecher" && !APP.eingerichtet)){ VERLAUF=[]; POS=-1; return; }
   var o = opt ? {teil:opt.teil, art:opt.art, w:opt.w} : null, oben=VERLAUF[POS];
   if(oben && oben.n===name) { oben.o=o; return; }
-  if(oben) oben.y = window.scrollY || 0;   /* Bewertung C7 R4: Scrollstelle des verlassenen Bildschirms merken */
+  if(oben) oben.y = seiteY();   /* Bewertung C7 R4: Scrollstelle des verlassenen Bildschirms merken */
   VERLAUF = VERLAUF.slice(0, POS+1); VERLAUF.push({n:name, o:o}); POS = VERLAUF.length-1;
   try { if(POS===0) history.replaceState({kc:name, i:0}, ""); else history.pushState({kc:name, i:POS}, ""); } catch(e){}
 }
-function zurueck(ersatz){ if(POS>0){ try { history.back(); return; } catch(e){} } zeige(ersatz); }
+/* Abmelden (Simon 20.12.2026 am iPhone: nach dem Abmelden stand er als „Ohne Konto“ im Profil): ganz zurück zum Willkommensbildschirm,
+   wie beim ersten Öffnen. Vorher zum ersten eigenen Verlaufseintrag zurück, damit man nicht in Bildschirme des Kontos zurückwischen kann. */
+function abmeldenKomplett(){
+  APP.eingerichtet = false; APP.abgemeldet = true; appSichern(); blattZu();
+  var fertig = false;
+  function weiter(){ if(fertig) return; fertig = true; sperren(false); VERLAUF=[]; POS=-1; einstiegBauen(); zeige("einstieg"); seiteZu(0); }
+  if(POS > 0){
+    sperren(true);   /* der Router-popstate tut während der Sperre nichts */
+    window.addEventListener("popstate", function einmal(){ window.removeEventListener("popstate", einmal); setTimeout(weiter, 0); });
+    setTimeout(weiter, 1500);
+    try { history.go(-POS); } catch(e){ weiter(); }
+  } else weiter();
+}
+var EIGEN_ZURUECK_ZEIT = 0;   /* Zeitpunkt des letzten Zurück über den Knopf oben links */
+function zurueck(ersatz){ if(POS>0){ try { EIGEN_ZURUECK_ZEIT = Date.now(); history.back(); return; } catch(e){} } zeige(ersatz); }
 try { history.scrollRestoration = "manual"; } catch(e){}
 window.addEventListener("popstate", function(e){
   /* Ziel aus dem Eintrag selbst (i), damit Zurück und Vorwärts beide stimmen (Codex R5: Vorwärts verkürzte den Verlauf) */
   var i = e.state && typeof e.state.i==="number" ? e.state.i : -1;
   if(LAEDT || !VERLAUF[i] || i===POS) return;
-  if(VERLAUF[POS]) VERLAUF[POS].y = window.scrollY || 0;
+  if(VERLAUF[POS]) VERLAUF[POS].y = seiteY();
   POS = i; var z=VERLAUF[POS]; blattZu && blattZu();
-  zeige(z.n, Object.assign({ausVerlauf:true, keinScroll:true}, z.o||{}));
-  var y=z.y||0; window.scrollTo(0,y); requestAnimationFrame(function(){ window.scrollTo(0,y); });   /* Bewertung C7 R4: dort weiter, wo man war */
+  /* Simon 20.12.2026 am iPhone („es gurkelt kurz“): Nach dem Zurückwischen hat iOS den Wechsel schon gezeigt. Ein zweites Einblenden
+     ließ den Bildschirm kurz verschwinden. Ohne eigene Bewegung, außer beim Knopf oben links. */
+  var still = Date.now() - EIGEN_ZURUECK_ZEIT > 1000;
+  zeige(z.n, Object.assign({ausVerlauf:true, keinScroll:true, still:still}, z.o||{}));
+  var y=z.y||0; seiteZu(y); requestAnimationFrame(function(){ seiteZu(y); });   /* Bewertung C7 R4: dort weiter, wo man war */
 });
 /* Gemeinsamer Unterseitenrahmen (Bewertung C10 R4): Kopf mit Rückweg und Titel überall gleich gebaut.
    Der Rückweg führt immer über den Verlauf und heißt so wie der Bildschirm, zu dem er tatsächlich zurückführt. */
@@ -418,7 +440,8 @@ var TIEFE = {lektion:1, werkzeug:1, konto:1, hilfe:1, recht:1, faecher:1};
 function zeige(name, opt){
   if(LAEDT) return;   /* kein Bildschirmwechsel mitten im Fachwechsel (auch nicht per Tastatur) */
   var ziel=$("s-"+name), dt=(TIEFE[name]||0)-(TIEFE[AKTIV]||0);
-  if(ziel){ if(AKTIV && AKTIV!==name && dt) ziel.setAttribute("data-richtung", dt>0?"vor":"zurueck"); else ziel.removeAttribute("data-richtung"); }
+  if(ziel){ if(AKTIV && AKTIV!==name && dt) ziel.setAttribute("data-richtung", dt>0?"vor":"zurueck"); else ziel.removeAttribute("data-richtung");
+    ziel.toggleAttribute("data-still", !!(opt && opt.still)); }
   if(!(opt && opt.ausVerlauf)){ if(name==="faecher" && AKTIV!=="faecher") EB_HER=AKTIV; verlaufMerken(name, opt); }
   document.querySelectorAll(".screen").forEach(function(s){ s.classList.toggle("an", s.id==="s-"+name); });
   document.body.setAttribute("data-screen", name);
@@ -432,7 +455,7 @@ function zeige(name, opt){
   $("ebFuss").classList.toggle("versteckt", name!=="faecher");
   AKTIV = name;
   var r = RENDER[name]; if(r) r(opt||{});
-  if(!(opt && opt.keinScroll)) window.scrollTo(0,0);
+  if(!(opt && opt.keinScroll)) seiteZu(0);
   var h = document.querySelector("#s-"+name+" h1, #s-"+name+" h2"); if(h && name!=="lektion"){ h.setAttribute("tabindex","-1"); }
   /* Bewertung D8 R4 (Fokus): War der Fokus auf dem Knopf, der den Wechsel ausgelöst hat, springt er auf die neue Überschrift statt ins Leere */
   /* Ein Tab der Leiste bleibt sichtbar und behält den Fokus; ein Knopf, der mit dem alten Bildschirm verschwindet, gibt ihn an die
@@ -711,7 +734,7 @@ RENDER.faecher = function(){
                                : '<button class="pill neben" id="ebWeiter">'+(EB_HER==="profil"?"Zurück zum Profil":"Zur Startseite")+'</button>';
   if(erst) ebWeiterSetzen();
   $("ebWeiter").onclick = function(){
-    if(erst){ var n = gewaehlt.length; if(!n) return; if(ORT_FACH && gewaehlt.indexOf(ORT_FACH)>0){ gewaehlt.splice(gewaehlt.indexOf(ORT_FACH),1); gewaehlt.unshift(ORT_FACH); } APP.faecher=gewaehlt.slice(); APP.eingerichtet=true; delete APP._wahl; appSichern(); h2b(gewaehlt, function(){ fachAktivieren(gewaehlt[0]).then(function(){ zeige("start"); }).catch(fehler); }); }
+    if(erst){ var n = gewaehlt.length; if(!n) return; if(ORT_FACH && gewaehlt.indexOf(ORT_FACH)>0){ gewaehlt.splice(gewaehlt.indexOf(ORT_FACH),1); gewaehlt.unshift(ORT_FACH); } APP.faecher=gewaehlt.slice(); APP.eingerichtet=true; delete APP._wahl; delete APP.abgemeldet; appSichern(); h2b(gewaehlt, function(){ fachAktivieren(gewaehlt[0]).then(function(){ zeige("start"); }).catch(fehler); }); }
     else if(EB_HER==="profil") zurueck("profil");
     else zeige("start");
   };
@@ -908,7 +931,7 @@ function renderStep(){
   renderSegs();
   $("lPrev").disabled = STEP<=1;
   if(STEP===TOTAL){ startQuizOnce(); fussQuiz(); } else { fussLektion(); }
-  window.scrollTo(0,0);
+  seiteZu(0);
   if(cur && cur.querySelector("[data-aha]")) initAha(cur.querySelector("[data-aha]").dataset.aha);
   else if(cur && cur.dataset.aha) initAha(cur.dataset.aha);
   var h=cur && cur.querySelector("h2"); if(h){ h.setAttribute("tabindex","-1"); }
@@ -978,7 +1001,7 @@ function buildQuiz(n){
     if(q.type==="single"){ box.querySelectorAll(".sa-opt").forEach(function(o){ o.addEventListener("click", function(){ answerOne(q,box,parseInt(o.dataset.oi,10)); }); }); fussAktion=function(){}; fuss("Antwort antippen", false); }
     else { fussAktion=function(){ answerOne(q,box,null); }; fuss("Prüfen", true);
       $("num_"+q.id).addEventListener("keydown", function(e){ if(e.key==="Enter"){ e.preventDefault(); answerOne(q,box,null); } }); }
-    if(roundTitle) roundTitle.textContent=roundTitleTxt; window.scrollTo(0,0);
+    if(roundTitle) roundTitle.textContent=roundTitleTxt; seiteZu(0);
   }
   function answerOne(q,box,oi){
     if(box.classList.contains("locked")) return;
@@ -1148,7 +1171,7 @@ function formelnZeichnen(){
   var an=FS.an, d=FS.box, pdf='<button class="zurueck" id="fsPdf" style="margin-left:auto;padding:0 14px">'+ic("druck",17)+' PDF</button>';
   $("wzKopf").innerHTML=unterKopf("wzZurueck", "klausur", WERKZEUG.spick[0], pdf);
   if(an!==null) $("wzZurueck").lastChild.textContent=" Inhalt";
-  $("wzZurueck").onclick=function(){ if(FS.an===null) zurueck("klausur"); else { FS.an=null; formelnZeichnen(); window.scrollTo(0,FS.y||0); } };
+  $("wzZurueck").onclick=function(){ if(FS.an===null) zurueck("klausur"); else { FS.an=null; formelnZeichnen(); seiteZu(FS.y||0); } };
   /* PDF (Simon 19.12.): fertige Datei statt Druckdialog, der in der Home-Bildschirm-App nichts tut.
      Übersicht = ganze Sammlung, Kapitelseite = nur dieses Kapitel. */
   $("fsPdf").onclick=function(){ pdfAnsicht(an===null ? null : FS.kap[an].nr); };
@@ -1164,7 +1187,7 @@ function formelnZeichnen(){
        (k.merke?'<div class="merke"><b>Merke:</b> '+k.merke+'</div>':'');
   }
   d.innerHTML=h+'</div>';
-  d.querySelectorAll("[data-i]").forEach(function(b){ b.onclick=function(){ FS.y=window.scrollY||0; FS.an=+b.dataset.i; formelnZeichnen(); window.scrollTo(0,0); }; });
+  d.querySelectorAll("[data-i]").forEach(function(b){ b.onclick=function(){ FS.y=seiteY(); FS.an=+b.dataset.i; formelnZeichnen(); seiteZu(0); }; });
   var ch=$("fsChips"), akt=ch && ch.querySelector(".an"); if(akt) ch.scrollLeft = Math.max(0, ch.scrollLeft + akt.getBoundingClientRect().left - ch.getBoundingClientRect().left - 22);
 }
 /* PDF-Ansicht (Simon 20.12.2026): Die PDF ging bisher bildschirmfüllend auf, zurück kam man nur per Wischen.
@@ -1302,7 +1325,7 @@ function wdhZeichnen(){
        (WDH.richtig?' Was gerade saß, kommt in ein paar Tagen noch einmal zur Probe. Erst wenn es dann wieder sitzt, ist es raus.':'')+'</p>'+
        (rest?'<button class="pill haupt" id="wdhNochmal">Noch einmal ('+rest+') '+ic("pfeil",20,2.2)+'</button>':'<button class="pill neben" id="wdhPfad">Zum Lernpfad</button>')+'</div>';
     $("s-wdh").innerHTML=h;
-    var nm=$("wdhNochmal"); if(nm) nm.onclick=function(){ WDH=null; RENDER.wdh(); window.scrollTo(0,0); };
+    var nm=$("wdhNochmal"); if(nm) nm.onclick=function(){ WDH=null; RENDER.wdh(); seiteZu(0); };
     var zp=$("wdhPfad"); if(zp) zp.onclick=function(){ zeige("pfad"); };
     return;
   }
@@ -1439,8 +1462,8 @@ RENDER.konto = function(){
     };
   };
   $("kAbm").onclick=function(){
-    blatt("Abmelden", '<p style="font-size:15px;line-height:1.5;margin-bottom:18px">Danach sind auf diesem Gerät wieder nur die Gratis-Kapitel frei. Dein Fortschritt bleibt auf diesem Gerät.</p><button class="pill haupt" id="abmJa">Abmelden</button>');
-    $("abmJa").onclick=function(){ var b=$("abmJa"); knopfLaeuft(b, true, "Einen Moment …"); KONTO.abmelden().then(function(){ blattZu(); zeige("profil"); }); };
+    blatt("Abmelden", '<p style="font-size:15px;line-height:1.5;margin-bottom:18px">Danach bist du ganz abgemeldet und siehst wieder den Willkommensbildschirm. Dein Lernfortschritt bleibt auf diesem Gerät.</p><button class="pill haupt" id="abmJa">Abmelden</button>');
+    $("abmJa").onclick=function(){ var b=$("abmJa"); knopfLaeuft(b, true, "Einen Moment …"); KONTO.abmelden().then(abmeldenKomplett); };
   };
   /* Löschen läuft bis zum Server-Baustein über eine Anfrage an das Team (Simons Ja zum Baustein steht aus) */
   $("kLoeschen").onclick=function(){
@@ -1549,7 +1572,7 @@ function hcLinkKnopf(l){
 function hcLinkOeffnen(l){
   if(l.art==="l"){ openLesson(l.kap, {schritt:l.schritt}); return; }
   werkzeugOeffnen("spick"); if(!FS || FS.fach!==F) return;
-  FS.an=l.ki; formelnZeichnen(); window.scrollTo(0,0);
+  FS.an=l.ki; formelnZeichnen(); seiteZu(0);
   var el=FS.box.querySelectorAll(".formel")[l.fi]; if(!el) return;
   el.scrollIntoView({block:"center", behavior:STILL?"auto":"smooth"}); el.classList.add("hc-ziel"); setTimeout(function(){ el.classList.remove("hc-ziel"); }, 2400);
 }
@@ -1619,8 +1642,11 @@ function start(){
          ohne Einstieg direkt in seinem Fach, wie bisher. */
       var mit = (QP.faecher||"").split(",").filter(function(x){ return FAECHER.indexOf(x)>=0; });
       var bekannt = false; try { bekannt = !!localStorage.getItem(lernSchluessel(ORT_FACH)); } catch(e){}
+      /* Nach bewusstem Abmelden zählt vorhandener Lernstand nicht als „schon eingerichtet“ (Codex 20.12.2026: sonst stand man nach dem
+         Neuladen wieder im Start statt im Willkommensbildschirm). Wer wieder angemeldet ist, kommt wie bisher direkt hinein. */
       if(mit.length){ APP.faecher = mit; APP.eingerichtet = true; }
-      else if(bekannt || KONTO.angemeldet()) APP.eingerichtet = true;
+      else if((bekannt && !APP.abgemeldet) || KONTO.angemeldet()) APP.eingerichtet = true;
+      if(APP.eingerichtet) delete APP.abgemeldet;
       if(APP.eingerichtet && APP.faecher.indexOf(ORT_FACH)<0) APP.faecher.unshift(ORT_FACH);
       if(!APP.eingerichtet && !APP._wahl) APP._wahl = [ORT_FACH];
       APP.aktuell = ORT_FACH; appSichern();

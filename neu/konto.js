@@ -203,8 +203,15 @@ var KONTO = {
       .then(function(){ return { ok:true }; }, function(){ return { ok:false }; });
   },
 
+  /* Abmelden muss auf diesem Gerät immer gelingen (Codex 20.12.2026): Scheitert die Abmeldung am Server (offline, Sitzung abgelaufen),
+     wird wenigstens die hier gespeicherte Sitzung entfernt. Sonst wäre man nach dem Neuladen wieder angemeldet. */
   abmelden: function(){
-    return sb.auth.signOut().catch(function(){}).then(function(){ SITZUNG = null; CODES = {}; magicFertig(); melden(); });
+    return sb.auth.signOut().then(function(r){ if(r && r.error) throw r.error; })
+      .catch(function(){ return sb.auth.signOut({ scope:"local" }).catch(function(){}); })
+      .then(function(){
+        try { Object.keys(localStorage).forEach(function(k){ if(/^sb-.+-auth-token/.test(k)) localStorage.removeItem(k); }); } catch(e){}
+        SITZUNG = null; CODES = {}; magicFertig(); melden();
+      });
   },
 
   /* Kauf über Renés Payment Links; angemeldet hängt die Konto-ID dran, damit der Webhook den Kauf richtig zuordnet. */

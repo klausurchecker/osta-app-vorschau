@@ -557,3 +557,9 @@ body.pa-offen{overflow:hidden}
 .hc-stelle p{margin:0;font-size:14px;line-height:1.5}
 .hc-links{display:flex;flex-direction:column;gap:8px;margin-top:10px}
 .formel.hc-ziel{outline:3px solid var(--akz);outline-offset:3px;transition:outline-color .4s}
+/* Nach dem Zurückwischen von iOS kein zweites Einblenden (Simon 20.12.2026: „es gurkelt kurz“) */
+.screen.an[data-still], .screen.an[data-still] > *{animation:none!important}
+/* Gescrollt wird im body, nicht im Fenster (Simon 20.12.2026: schwarzes Bild beim Zurückwischen zu einem gescrollten Bildschirm) */
+html{height:100%;overflow:hidden}
+body{height:100%;overflow-y:auto}
+@media print{html,body{height:auto!important;overflow:visible!important}}
